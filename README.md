@@ -5,10 +5,8 @@ Exam portal for the Department of AI and DS. Semester project for Cloud Computin
 
 Live site: https://cloud-exam-portal-livid.vercel.app
 
-## Team
-- Okasha-Saeed
-- usaid8260-dotcom
-- MHassaanAli-hub
+## Author
+Individual project by Okasha-Saeed.
 
 ## Roles
 - **Admin:** adds teachers, courses (code and subject) and students for six classes
