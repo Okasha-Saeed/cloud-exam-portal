@@ -59,12 +59,16 @@ EXAM = """{% extends "base.html" %}
   {% set n = item.id %}
   <fieldset>
     <legend><b>{{ loop.index }}.</b> {{ item.text }}</legend>
+    {% if item.kind == "short" %}
+    <textarea name="q{{ n }}" rows="4" maxlength="1000" placeholder="Write your answer ({{ item.marks }} marks)" aria-label="Your answer"></textarea>
+    {% else %}
     {% for option in item.options %}
     <label class="option">
       <input type="radio" name="q{{ n }}" value="{{ loop.index0 }}">
       <span class="dot">{{ "ABCD"[loop.index0] }}</span><span>{{ option }}</span>
     </label>
     {% endfor %}
+    {% endif %}
   </fieldset>
   {% endfor %}
   <button>Submit quiz</button>
@@ -82,11 +86,13 @@ EXAM = """{% extends "base.html" %}
   const clock = setInterval(tick, 500);
   tick();
   function count() {
-    const done = form.querySelectorAll("input:checked").length;
+    const written = [...form.querySelectorAll("textarea")].filter(box => box.value.trim()).length;
+    const done = form.querySelectorAll("input:checked").length + written;
     document.getElementById("done").textContent = done;
     document.getElementById("bar").style.width = done * 100 / {{ questions|length }} + "%";
   }
   form.addEventListener("change", count);
+  form.addEventListener("input", count);
   count();
 </script>
 {% endblock %}"""
@@ -95,6 +101,13 @@ RESULT = """{% extends "base.html" %}
 {% block title %}Result | Cloud Exam Portal{% endblock %}
 {% block main %}
 {% if party %}<canvas id="sky" aria-hidden="true"></canvas>{% endif %}
+{% if a.pending %}
+<section class="panel">
+  <h1 class="small">{{ a.name }}: answers received</h1>
+  <p>{{ a.title }}. The teacher has to check the short answers. Marks and grade will appear after that.</p>
+  <p><a class="button" href="{{ back }}">Back</a>{% if teaches %} <a class="button outline" href="/teacher/attempt/{{ a.id }}/mark">Check answers</a>{% endif %}</p>
+</section>
+{% else %}
 <section class="stage {{ 'party' if percent >= 80 else 'pass' if percent >= 50 else 'try' }}">
   <div class="ring" style="--p: {{ percent }}"><span>{{ a.score }}/{{ a.total }}</span></div>
   <div>
@@ -108,13 +121,19 @@ RESULT = """{% extends "base.html" %}
     </div>
   </div>
 </section>
+{% endif %}
 {% if review is none %}<p class="notice">Answers will appear here after your teacher closes the quiz.</p>{% endif %}
 {% for row in review or [] %}
-<article class="review {{ 'right' if row.correct else 'wrong' }}">
+<article class="review {{ 'right' if row.awarded == row.marks else 'wrong' }}">
   <h2>{{ loop.index }}. {{ row.q }}</h2>
+  {% if row.kind == "short" %}
+  <p><b>{{ "Not checked yet" if row.awarded is none else "Marks: %s/%s" % (row.awarded, row.marks) }}.</b> Your answer: {{ row.text or "not answered" }}</p>
+  {% if row.model %}<p>Model answer: {{ row.model }}</p>{% endif %}
+  {% else %}
   <p><b>{{ "Correct" if row.correct else "Incorrect" }}.</b>
      Your answer: {{ row.options[row.chosen] if row.chosen is not none else "not answered" }}</p>
   {% if not row.correct %}<p>Right answer: {{ row.options[row.answer] }}</p>{% endif %}
+  {% endif %}
 </article>
 {% endfor %}
 {% if party %}<script src="/fireworks.js"></script>{% endif %}
@@ -204,8 +223,8 @@ COURSE = """{% extends "base.html" %}
   {% if done %}
   <div class="scroll"><table>
     <tr><th>Quiz</th><th>Marks</th><th>Percent</th><th>Grade</th><th></th></tr>
-    {% for quiz, a in done %}<tr><td>{{ quiz.title }}</td><td>{{ a.score }}/{{ a.total }}</td><td>{{ percent_of(a.score, a.total) }}%</td><td>{{ grade_of(a.score, a.total) }}</td><td><a href="/result/{{ a.id }}">View</a></td></tr>{% endfor %}
-    <tr><th>Total</th><th>{{ score }}/{{ total }}</th><th>{{ percent_of(score, total) }}%</th><th>{{ grade_of(score, total) }}</th><th></th></tr>
+    {% for quiz, a in done %}<tr><td>{{ quiz.title }}</td>{% if a.pending %}<td>Being checked</td><td>-</td><td>-</td>{% else %}<td>{{ a.score }}/{{ a.total }}</td><td>{{ percent_of(a.score, a.total) }}%</td><td>{{ grade_of(a.score, a.total) }}</td>{% endif %}<td><a href="/result/{{ a.id }}">View</a></td></tr>{% endfor %}
+    <tr><th>Total</th><th>{{ score }}/{{ total }}</th><th>{{ percent_of(score, total) }}%</th><th>{{ grade_of(score, total) if total else "-" }}</th><th></th></tr>
   </table></div>
   {% else %}<p>No marks yet.</p>{% endif %}
 {% endif %}
@@ -309,14 +328,14 @@ TEACHER_COURSE = """{% extends "base.html" %}
 {% for quiz in quizzes %}
 <div class="panel item">
   <div><h2>{{ quiz.title }}</h2><p>{{ "Open for students" if quiz.is_open else "Closed" }}. {{ quiz.total }} questions, {{ quiz.minutes }} minutes</p></div>
-  <div class="row"><a class="button outline" href="/teacher/quiz/{{ quiz.id }}">Edit or upload</a><a class="button outline" href="/teacher/quiz/{{ quiz.id }}/results">Results</a><a class="button" href="/teacher/quiz/{{ quiz.id }}/pdf">Download PDF</a></div>
+  <div class="row"><a class="button outline" href="/teacher/quiz/{{ quiz.id }}">Edit or upload</a><a class="button outline" href="/teacher/quiz/{{ quiz.id }}/results">Results</a><a class="button" href="/teacher/quiz/{{ quiz.id }}/pdf">Result sheet</a><a class="button" href="/teacher/quiz/{{ quiz.id }}/course-file">Course file</a></div>
 </div>
 {% endfor %}
 <h2 class="gap">Students and marks</h2>
 <div class="scroll"><table>
   <tr><th>Name</th><th>Registration no.</th>{% for quiz in quizzes %}<th>{{ quiz.title }}</th>{% endfor %}</tr>
   {% for s in students %}<tr><td>{{ s.name }}</td><td>{{ s.username|upper }}</td>
-  {% for quiz in quizzes %}{% set a = marks.get((s.id, quiz.id)) %}<td>{% if a %}{{ a.score }}/{{ a.total }} ({{ grade_of(a.score, a.total) }}){% else %}-{% endif %}</td>{% endfor %}</tr>{% endfor %}
+  {% for quiz in quizzes %}{% set a = marks.get((s.id, quiz.id)) %}<td>{% if a and a.pending %}To check{% elif a %}{{ a.score }}/{{ a.total }} ({{ grade_of(a.score, a.total) }}){% else %}-{% endif %}</td>{% endfor %}</tr>{% endfor %}
 </table></div>
 {% if not students %}<p>The admin has not added students to this class yet.</p>{% endif %}
 {% endblock %}"""
@@ -332,15 +351,22 @@ EDIT = """{% extends "base.html" %}
 </form>
 <form method="post" enctype="multipart/form-data" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="upload">
   <h2>Upload questions from a CSV file</h2>
-  <p>Columns: question, A, B, C, D, correct letter. <a href="/sample.csv">Download a sample file</a></p>
+  <p>Columns: question, A, B, C, D, correct letter, marks. For a short question write SHORT as the letter. <a href="/sample.csv">Download a sample file</a></p>
   <div class="row"><input type="file" name="file" accept=".csv" required aria-label="CSV file"><button>Upload</button></div>
 </form>
 <form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
-  <h2>Add one question</h2>
+  <h2>Add one MCQ</h2>
   <label>Question <input name="text" required></label>
   {% for i in range(4) %}<label>Option {{ "ABCD"[i] }} <input name="o{{ i }}" required></label>{% endfor %}
   <label>Correct answer <select name="answer">{% for i in range(4) %}<option value="{{ i }}">{{ "ABCD"[i] }}</option>{% endfor %}</select></label>
   <button>Add question</button>
+</form>
+<form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="short">
+  <h2>Add a short question</h2>
+  <label>Question <input name="text" maxlength="500" required></label>
+  <label>Model answer (optional, for the course file) <textarea name="model" rows="3" maxlength="1000"></textarea></label>
+  <label>Marks <input type="number" name="marks" min="1" max="20" value="2" class="short"></label>
+  <button>Add short question</button>
 </form>
 <form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="time">
   <h2>Time limit in minutes</h2>
@@ -350,7 +376,7 @@ EDIT = """{% extends "base.html" %}
 {% if not questions %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="sample"><button class="outline">Add 10 sample cloud questions</button></form>{% endif %}
 {% for item in questions %}
 <form method="post" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="question" value="{{ item.id }}">
-  <div><b>{{ loop.index }}. {{ item.text }}</b><p>Correct: {{ item.options[item.answer] }}</p></div>
+  <div><b>{{ loop.index }}. {{ item.text }}</b><p>{% if item.kind == "short" %}Short question, {{ item.marks }} marks{% else %}Correct: {{ item.options[item.answer] }}{% endif %}</p></div>
   <button class="outline">Remove</button>
 </form>
 {% endfor %}
@@ -362,23 +388,43 @@ RESULTS = """{% extends "base.html" %}
 {% block main %}
 <p><a href="/teacher/course/{{ course.id }}">Back to {{ course.code }}</a></p>
 <h1 class="small">{{ quiz.title }}: results</h1>
-<p><a class="button" href="/teacher/quiz/{{ quiz.id }}/pdf">Download PDF</a></p>
+<p class="row"><a class="button" href="/teacher/quiz/{{ quiz.id }}/pdf">Result sheet</a> <a class="button" href="/teacher/quiz/{{ quiz.id }}/course-file">Course file (all solved quizzes)</a></p>
+{% if waiting %}<p class="notice">{{ waiting }} students have short answers to check. Check them before you download the course file.</p>{% endif %}
 <p class="lead">{{ count }} of {{ rows|length }} students attempted. Average marks {{ average }}%. Average time {{ average_time|clock }}.</p>
 {% if count %}
 <section class="panel"><h2>Grades</h2>{% for label, n in bands %}<div class="graph"><span>{{ label }}</span><div><i style="width: {{ n * 100 / most }}%"></i></div><b>{{ n }}</b></div>{% endfor %}</section>
 <section class="panel"><h2>Time taken</h2>{% for a in done %}<div class="graph"><span>{{ a.name }}</span><div><i style="width: {{ [100, a.took * 100 / (quiz.minutes * 60)]|min }}%"></i></div><b>{{ a.took|clock }}</b></div>{% endfor %}</section>
-<section class="panel"><h2>Correct answers per question (hardest first)</h2>{% for q, percent in hardest %}<div class="graph"><span>{{ q }}</span><div><i style="width: {{ percent }}%"></i></div><b>{{ percent }}%</b></div>{% endfor %}</section>
+<section class="panel"><h2>Average score per question (hardest first)</h2>{% for q, percent in hardest %}<div class="graph"><span>{{ q }}</span><div><i style="width: {{ percent }}%"></i></div><b>{{ percent }}%</b></div>{% endfor %}</section>
 {% endif %}
 <div class="scroll"><table>
   <tr><th>Name</th><th>Registration no.</th><th>Marks</th><th>Grade</th><th></th><th></th></tr>
   {% for a in rows %}<tr><td>{{ a.name }}</td><td>{{ a.username|upper }}</td>
-  {% if a.attempt_id %}<td>{{ a.score }}/{{ a.total }}</td><td>{{ grade_of(a.score, a.total) }}</td><td><a href="/result/{{ a.attempt_id }}">Review</a></td>
+  {% if a.attempt_id %}<td>{{ "To check" if a.pending else "%s/%s" % (a.score, a.total) }}</td><td>{{ "-" if a.pending else grade_of(a.score, a.total) }}</td><td class="links">{% if a.written %}<a class="button" href="/teacher/attempt/{{ a.attempt_id }}/mark">{{ "Check answers" if a.pending else "Edit marks" }}</a> {% endif %}<a href="/result/{{ a.attempt_id }}">Review</a> <a href="/teacher/attempt/{{ a.attempt_id }}/pdf">PDF</a></td>
   <td><form method="post" onsubmit="return confirm('Delete these marks and let the student try again?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="attempt" value="{{ a.attempt_id }}"><button class="outline">Allow retake</button></form></td>
   {% else %}<td>Not attempted</td><td>-</td><td></td><td></td>{% endif %}</tr>{% endfor %}
 </table></div>
 {% endblock %}"""
 
+MARK = """{% extends "base.html" %}
+{% block title %}Check answers | Cloud Exam Portal{% endblock %}
+{% block main %}
+<p><a href="/teacher/quiz/{{ quiz.id }}/results">Back to results</a></p>
+<h1 class="small">{{ student.name }} ({{ student.username|upper }}): {{ quiz.title }}</h1>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {% for row in answers %}{% if row.kind == "short" %}
+  <div class="panel">
+    <h2>{{ loop.index }}. {{ row.q }}</h2>
+    <p class="written"><b>Answer:</b> {{ row.text or "not answered" }}</p>
+    {% if row.model %}<p class="written"><b>Model answer:</b> {{ row.model }}</p>{% endif %}
+    <label>Marks out of {{ row.marks }} <input type="number" name="m{{ loop.index0 }}" min="0" max="{{ row.marks }}" value="{{ '' if row.awarded is none else row.awarded }}" class="short" required></label>
+  </div>
+  {% endif %}{% endfor %}
+  <button>Save marks</button>
+</form>
+{% endblock %}"""
+
 PAGES = {
+    "mark.html": MARK,
     "base.html": BASE,
     "home.html": HOME,
     "exam.html": EXAM,

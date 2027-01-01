@@ -8,7 +8,7 @@ from jinja2 import DictLoader
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
-from core import (CLASSES, PARTY_PERCENT, find, grade, grade_of, login_required, percent_of,
+from core import (CLASSES, PARTY_PERCENT, answers_of, find, grade, grade_of, login_required, percent_of,
                   questions_of)
 from pages import PAGES
 from staff import staff
@@ -203,7 +203,7 @@ def course(course_id):
         elif attempt_row or (quiz["is_open"] and quiz["total"]):
             waiting.append(quiz)
     tab = "marks" if request.args.get("tab") == "marks" else "quiz"
-    score, total = sum(a["score"] for _, a in done), sum(a["total"] for _, a in done)
+    score, total = (sum(a[key] for _, a in done if not a["pending"]) for key in ("score", "total"))
     return render_template("course.html", course=row, waiting=waiting, done=done, tab=tab,
                            score=score, total=total)
 
@@ -274,10 +274,10 @@ def result(attempt_id):
     badge, message = cheer(percent)
     return render_template(
         "result.html", a=row, late=data["late"], percent=percent, mine=mine, badge=badge,
-        message=message, party=mine and percent >= PARTY_PERCENT,
+        message=message, party=mine and percent >= PARTY_PERCENT and not row["pending"],
         took=row["finished"] - row["started"], grade=grade_of(row["score"], row["total"]),
         # Students see the answers only after the teacher closes the quiz.
-        review=data["rows"] if teaches or not row["is_open"] else None,
+        review=answers_of(row) if teaches or not row["is_open"] else None, teaches=teaches,
         back=f"/teacher/quiz/{row['quiz_id']}/results" if teaches
         else f"/course/{row['course_id']}?tab=marks")
 

@@ -55,9 +55,9 @@ def close(error=None):
         connection.close()
 
 
-def add_question(quiz_id, text, options, answer):
-    run("INSERT INTO questions (quiz_id, text, a, b, c, d, answer) VALUES (?,?,?,?,?,?,?)",
-        (quiz_id, text, *options, answer))
+def add_question(quiz_id, text, options, answer, kind="mcq", marks=1, model=""):
+    run("INSERT INTO questions (quiz_id, text, a, b, c, d, answer, kind, marks, model) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)", (quiz_id, text, *options, answer, kind, marks, model))
 
 
 def add_column(table, column, kind):
@@ -94,6 +94,10 @@ def setup():
     add_column("users", "must_change", "INTEGER DEFAULT 0")
     add_column("users", "reset_at", "DOUBLE PRECISION")
     add_column("users", "reset_done", "INTEGER DEFAULT 0")
+    add_column("questions", "kind", "TEXT DEFAULT 'mcq'")
+    add_column("questions", "marks", "INTEGER DEFAULT 1")
+    add_column("questions", "model", "TEXT DEFAULT ''")
+    add_column("attempts", "pending", "INTEGER DEFAULT 0")
     if URL:  # two teachers may use the same quiz title
         run("ALTER TABLE quizzes DROP CONSTRAINT IF EXISTS quizzes_title_key")
     commit()

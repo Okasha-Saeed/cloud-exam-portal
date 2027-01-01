@@ -59,16 +59,40 @@ def grade(attempt_row, form):
     late = now - attempt_row["started"] > limit + GRACE_SECONDS
     rows = []
     for item in questions_of(quiz["id"]):
-        value = form.get(f"q{item['id']}", "")
-        chosen = int(value) if value in ("0", "1", "2", "3") and not late else None
-        rows.append({"q": item["text"], "options": item["options"], "answer": item["answer"],
-                     "chosen": chosen, "correct": chosen == item["answer"]})
-    score = sum(row["correct"] for row in rows)
-    db.run("UPDATE attempts SET finished = ?, score = ?, total = ?, review = ? "
+        value = "" if late else form.get(f"q{item['id']}", "").strip()
+        if item["kind"] == "short":
+            # The teacher marks written answers; an empty one is simply zero.
+            rows.append({"kind": "short", "q": item["text"], "model": item["model"],
+                         "text": value[:1000], "marks": item["marks"],
+                         "awarded": None if value else 0, "correct": False})
+        else:
+            chosen = int(value) if value in ("0", "1", "2", "3") else None
+            right = chosen == item["answer"]
+            rows.append({"kind": "mcq", "q": item["text"], "options": item["options"],
+                         "answer": item["answer"], "chosen": chosen, "correct": right,
+                         "marks": item["marks"], "awarded": item["marks"] if right else 0})
+    score, total, pending = totals(rows)
+    db.run("UPDATE attempts SET finished = ?, score = ?, total = ?, pending = ?, review = ? "
            "WHERE id = ? AND finished IS NULL",
-           (min(now, attempt_row["started"] + limit), score, len(rows),
+           (min(now, attempt_row["started"] + limit), score, total, pending,
             json.dumps({"late": late, "rows": rows}), attempt_row["id"]))
     db.commit()
+
+
+def totals(rows):
+    """Marks obtained, marks possible and written answers still to be checked."""
+    return (sum(r["awarded"] or 0 for r in rows), sum(r["marks"] for r in rows),
+            sum(r["awarded"] is None for r in rows))
+
+
+def answers_of(attempt_row):
+    """The saved answers, filling in fields that older attempts do not have."""
+    rows = json.loads(attempt_row["review"])["rows"]
+    for row in rows:
+        row.setdefault("kind", "mcq")
+        row.setdefault("marks", 1)
+        row.setdefault("awarded", 1 if row.get("correct") else 0)
+    return rows
 
 
 def finalize_expired(quiz):

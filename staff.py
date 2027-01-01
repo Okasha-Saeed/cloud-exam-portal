@@ -8,9 +8,9 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 from werkzeug.security import generate_password_hash
 
 import db
-from core import (CLASSES, finalize_expired, find, login_required, percent_of, questions_of)
+from core import (CLASSES, answers_of, finalize_expired, find, login_required, percent_of, questions_of, totals)
 from questions import QUESTIONS
-from report import result_sheet
+from report import course_file, result_sheet, solved_quiz
 
 staff = Blueprint("staff", __name__)
 USERNAME = re.compile(r"[a-z0-9_/.-]{3,30}")
@@ -174,7 +174,7 @@ def own_quiz(quiz_id):
 def class_marks(quiz, course):
     """Every student of the class, with marks if they took this quiz."""
     finalize_expired(quiz)
-    return db.run("SELECT u.name, u.username, a.id AS attempt_id, a.score, a.total, a.started, "
+    return db.run("SELECT u.name, u.username, a.id AS attempt_id, a.score, a.total, a.pending, a.started, "
                   "a.finished, a.review FROM users u LEFT JOIN attempts a ON a.user_id = u.id "
                   "AND a.quiz_id = ? AND a.finished IS NOT NULL "
                   "WHERE u.role = 'student' AND u.class_code = ? ORDER BY u.username",
@@ -224,8 +224,15 @@ def teacher_course(course_id):
                            marks=marks)
 
 
+def clean_marks(value, default):
+    return min(20, max(1, int(value))) if value.isdigit() else default
+
+
 def read_csv(upload):
-    """Return (questions, error). Columns: question, A, B, C, D, correct letter."""
+    """Return (questions, error). Columns: question, A, B, C, D, correct letter, marks.
+
+    For a short question write SHORT as the correct letter; column A may hold a model answer.
+    """
     try:
         text = upload.read().decode("utf-8-sig")
         rows = [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(text)) if any(row)]
@@ -237,10 +244,17 @@ def read_csv(upload):
         return [], "The file needs between 1 and 200 questions."
     found = []
     for number, row in enumerate(rows, 1):
-        row = row[:6]
-        if len(row) < 6 or not all(row) or row[5].upper() not in ("A", "B", "C", "D"):
-            return [], f"Question {number} is not complete. It needs a question, four options and A, B, C or D."
-        found.append((row[0], row[1:5], "ABCD".index(row[5].upper())))
+        row = (row + [""] * 7)[:7]
+        answer = row[5].upper()
+        if answer == "SHORT" and row[0]:
+            found.append({"text": row[0], "options": ["", "", "", ""], "answer": 0, "kind": "short",
+                          "marks": clean_marks(row[6], 2), "model": row[1]})
+        elif answer in ("A", "B", "C", "D") and all(row[:5]):
+            found.append({"text": row[0], "options": row[1:5], "answer": "ABCD".index(answer),
+                          "marks": clean_marks(row[6], 1)})
+        else:
+            return [], (f"Question {number} is not complete. It needs a question and then either four "
+                        "options with A, B, C or D, or the word SHORT.")
     return found, None
 
 
@@ -259,10 +273,18 @@ def edit_quiz(quiz_id):
                 flash("Question added.")
             else:
                 flash("Fill in the question, all four options and the correct answer.")
+        elif action == "short":
+            text = field("text", 500)
+            if text:
+                db.add_question(quiz_id, text, ["", "", "", ""], 0, "short",
+                                clean_marks(field("marks"), 2), field("model", 1000))
+                flash("Short question added.")
+            else:
+                flash("Write the question first.")
         elif action == "upload" and "file" in request.files:
             found, error = read_csv(request.files["file"])
             for item in found:
-                db.add_question(quiz_id, *item)
+                db.add_question(quiz_id, **item)
             flash(error or f"{len(found)} questions uploaded.")
         elif action == "time":
             db.run("UPDATE quizzes SET minutes = ? WHERE id = ?", (clean_minutes(field("minutes")), quiz_id))
@@ -301,25 +323,84 @@ def results(quiz_id):
         return redirect(f"/teacher/quiz/{quiz_id}/results")
     rows = class_marks(quiz, course)
     done = [r for r in rows if r["attempt_id"]]
+    checked = [r for r in done if not r["pending"]]
     bands = [["F (below 30%)", 0], ["D (30-39%)", 0], ["C (40-59%)", 0], ["B (60-79%)", 0], ["A (80-100%)", 0]]
     per_question = {}
     for row in done:
         row["percent"] = percent_of(row["score"], row["total"])
         row["took"] = row["finished"] - row["started"]
+        answers = answers_of(row)
+        row["written"] = any(item["kind"] == "short" for item in answers)
+        for item in answers:
+            if item["awarded"] is not None:
+                stats = per_question.setdefault(item["q"], [0, 0])
+                stats[0] += item["awarded"]
+                stats[1] += item["marks"]
+    for row in checked:
         marks = row["score"] * 100 / row["total"] if row["total"] else 0
         bands[sum(marks >= least for least in (30, 40, 60, 80))][1] += 1
-        for item in json.loads(row["review"])["rows"]:
-            stats = per_question.setdefault(item["q"], [0, 0])
-            stats[0] += item["correct"]
-            stats[1] += 1
     hardest = sorted(((q, percent_of(right, seen)) for q, (right, seen) in per_question.items()),
                      key=lambda pair: pair[1])
     count = len(done)
     return render_template(
         "results.html", quiz=quiz, course=course, rows=rows, done=done, bands=bands, hardest=hardest,
         count=count, most=max([n for _, n in bands] + [1]),
-        average=round(sum(r["percent"] for r in done) / count) if count else 0,
+        average=round(sum(r["percent"] for r in checked) / len(checked)) if checked else 0,
+        waiting=count - len(checked),
         average_time=sum(r["took"] for r in done) / count if count else 0)
+
+
+def own_attempt(attempt_id):
+    row = find("attempts", attempt_id)
+    if row["finished"] is None:
+        abort(404)
+    quiz, course = own_quiz(row["quiz_id"])
+    return row, quiz, course, find("users", row["user_id"])
+
+
+@staff.route("/teacher/attempt/<int:attempt_id>/mark", methods=["GET", "POST"])
+@login_required("teacher")
+def mark(attempt_id):
+    row, quiz, course, student = own_attempt(attempt_id)
+    answers = answers_of(row)
+    if request.method == "POST":
+        for number, item in enumerate(answers):
+            value = request.form.get(f"m{number}", "")
+            if item["kind"] == "short" and value.isdigit():
+                item["awarded"] = min(item["marks"], int(value))
+        score, total, pending = totals(answers)
+        data = json.loads(row["review"])
+        data["rows"] = answers
+        db.run("UPDATE attempts SET score = ?, total = ?, pending = ?, review = ? WHERE id = ?",
+               (score, total, pending, json.dumps(data), attempt_id))
+        db.commit()
+        flash(f"Marks saved for {student['name']}.")
+        return redirect(f"/teacher/quiz/{quiz['id']}/results")
+    return render_template("mark.html", quiz=quiz, student=student, answers=answers)
+
+
+def download(data, name):
+    name = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-") or "quiz"
+    return Response(data, mimetype="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename={name}.pdf"})
+
+
+@staff.route("/teacher/attempt/<int:attempt_id>/pdf")
+@login_required("teacher")
+def attempt_pdf(attempt_id):
+    row, quiz, course, student = own_attempt(attempt_id)
+    one = {**row, "name": student["name"], "username": student["username"]}
+    return download(solved_quiz(course, quiz, g.user["name"], one),
+                    f"{course['code']}-{quiz['title']}-{student['username']}")
+
+
+@staff.route("/teacher/quiz/<int:quiz_id>/course-file")
+@login_required("teacher")
+def course_file_pdf(quiz_id):
+    quiz, course = own_quiz(quiz_id)
+    rows = class_marks(quiz, course)
+    return download(course_file(course, quiz, g.user["name"], questions_of(quiz_id), rows),
+                    f"{course['code']}-{quiz['title']}-course-file")
 
 
 @staff.route("/teacher/quiz/<int:quiz_id>/pdf")
@@ -337,6 +418,7 @@ def sample():
     text = ("question,A,B,C,D,correct\n"
             "What does SaaS stand for?,Software as a Service,Storage as a Service,"
             "Server as a Service,Security as a Service,A\n"
-            "Which command uploads commits?,git add,git push,git pull,git log,B\n")
+            "Which command uploads commits?,git add,git push,git pull,git log,B\n"
+            "Define cloud computing.,Computing services delivered over the internet on demand,,,,SHORT,3\n")
     return Response(text, mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=sample-quiz.csv"})

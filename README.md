@@ -11,8 +11,9 @@ Individual project by Okasha-Saeed.
 ## Roles
 - **Admin:** adds teachers, courses (code and subject) and students for six classes
   (DS semesters 1, 3, 5, 7 and AI sections A, B), assigns teachers and resets passwords.
-- **Teacher:** creates and opens quizzes, uploads questions from CSV, sees marks and graphs,
-  downloads a PDF result sheet.
+- **Teacher:** creates and opens quizzes with MCQs and short questions, uploads questions from CSV,
+  marks short answers, sees graphs, and downloads the result sheet, each solved quiz and a
+  course file PDF.
 - **Student:** changes the temporary password on first login, takes each quiz once, sees marks.
 
 Grades: A 80-100, B 60-79, C 40-59, D 30-39, F below 30 (fail, repeat).
