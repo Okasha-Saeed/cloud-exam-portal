@@ -4,7 +4,7 @@
   if (!canvas) return;
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   const pen = canvas.getContext("2d");
-  const colors = ["#ff2e7e", "#ffc53d", "#33d6a6", "#5b8cff", "#b266ff", "#ff7a45"];
+  const colors = ["#38bdf8", "#ffc53d", "#33d6a6", "#5b8cff", "#b266ff", "#ff7a45"];
   let sparks = [], running = false;
 
   function resize() {

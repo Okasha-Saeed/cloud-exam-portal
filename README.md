@@ -2,6 +2,7 @@
 
 Online quiz app with student and teacher logins, a server-side timer, automatic marking,
 quiz upload from CSV and a teacher dashboard with graphs.
+Six classes (DS semesters 1, 3, 5, 7 and AI sections A, B); each teacher has their own subject dashboard.
 Semester project for Cloud Computing (Flask, GitHub, Vercel).
 
 Live site: https://cloud-exam-portal-livid.vercel.app
@@ -15,7 +16,7 @@ Live site: https://cloud-exam-portal-livid.vercel.app
 - `app.py` - routes, login, timer, marking and dashboard
 - `db.py` - database (PostgreSQL online, SQLite on your computer)
 - `pages.py` - HTML pages
-- `questions.py` - starter questions
+- `questions.py` - sample questions a teacher can add
 - `style.css`, `favicon.svg` - theme and tab icon
 - `fireworks.js` - celebration for marks of 80% and above
 

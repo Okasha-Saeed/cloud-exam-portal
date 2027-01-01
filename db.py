@@ -4,8 +4,6 @@ import sqlite3
 
 from flask import g
 
-from questions import QUESTIONS
-
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
 _ready = False
@@ -62,12 +60,20 @@ def add_question(quiz_id, text, options, answer):
         (quiz_id, text, *options, answer))
 
 
+def add_column(table, column, kind):
+    """Upgrade a database made by an older version without losing its data."""
+    if URL:
+        run(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
+    elif column not in [row["name"] for row in run(f"PRAGMA table_info({table})")]:
+        run(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
 def setup():
     key = "SERIAL PRIMARY KEY" if URL else "INTEGER PRIMARY KEY AUTOINCREMENT"
     for table in (
         f"""users (id {key}, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
             password_hash TEXT NOT NULL, role TEXT NOT NULL)""",
-        f"""quizzes (id {key}, title TEXT UNIQUE NOT NULL, minutes INTEGER NOT NULL)""",
+        f"""quizzes (id {key}, title TEXT NOT NULL, minutes INTEGER NOT NULL)""",
         f"""questions (id {key}, quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
             text TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, c TEXT NOT NULL, d TEXT NOT NULL,
             answer INTEGER NOT NULL)""",
@@ -77,11 +83,10 @@ def setup():
             score INTEGER, total INTEGER, review TEXT)""",
     ):
         run("CREATE TABLE IF NOT EXISTS " + table)
-    # First start: add one ready-made quiz so the site is not empty.
-    if not one("SELECT id FROM quizzes LIMIT 1"):
-        row = one("INSERT INTO quizzes (title, minutes) VALUES (?, ?) "
-                  "ON CONFLICT (title) DO NOTHING RETURNING id", ("Cloud Computing Basics", 5))
-        if row:
-            for item in QUESTIONS:
-                add_question(row["id"], item["q"], item["options"], item["answer"])
+    add_column("users", "class_code", "TEXT")
+    add_column("users", "subject", "TEXT")
+    add_column("quizzes", "teacher_id", "INTEGER")
+    add_column("quizzes", "class_code", "TEXT")
+    if URL:  # two teachers may use the same quiz title
+        run("ALTER TABLE quizzes DROP CONSTRAINT IF EXISTS quizzes_title_key")
     commit()
