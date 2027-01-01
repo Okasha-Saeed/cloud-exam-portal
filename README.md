@@ -1,7 +1,9 @@
 # Cloud Exam Portal
 
 Online quiz app with a server-side timer, automatic marking and a result review.
-Semester project for Cloud Computing (Flask, GitHub, Render).
+Semester project for Cloud Computing (Flask, GitHub, Vercel).
+
+Live site: https://cloud-exam-portal-livid.vercel.app
 
 ## Team
 - Okasha-Saeed

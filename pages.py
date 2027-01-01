@@ -17,7 +17,7 @@ BASE = """<!doctype html>
     {% block status %}{% endblock %}
   </header>
   <main>{% block main %}{% endblock %}</main>
-  <footer>Cloud Computing semester project. Built with Flask, hosted on Render.</footer>
+  <footer>Cloud Computing semester project. Built with Flask, hosted on Vercel.</footer>
 </body>
 </html>"""
 
