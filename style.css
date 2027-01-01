@@ -1,0 +1,42 @@
+/* Theme: a printed answer sheet. Navy ink, magenta print, blue pen. */
+:root{--paper:#f4f6fb;--white:#fff;--ink:#17213f;--soft:#56607c;--print:#c2185b;--pen:#1f4ed8;--rule:#f1c7d7;--good:#157347;--bad:#b42318}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 "Atkinson Hyperlegible",system-ui,sans-serif}
+h1,h2,.brand,#timer,.ring span{font-family:"Bricolage Grotesque",system-ui,sans-serif}
+h1{font-size:clamp(2rem,5vw,3.4rem);line-height:1.08;margin:0 0 16px;font-weight:800}
+h1.small{font-size:1.8rem}
+h2{font-size:1.1rem;margin:0 0 6px}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:12px max(20px,calc((100% - 960px)/2));background:var(--ink);color:var(--white);border-bottom:5px solid var(--print)}
+.brand{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;font-weight:800;font-size:1.15rem}
+.status strong{display:inline-block;min-width:76px;margin-left:12px;padding:2px 10px;text-align:center;background:var(--white);color:var(--ink);border-radius:6px;font-size:1.25rem;font-variant-numeric:tabular-nums}
+.status strong.low{background:var(--print);color:var(--white)}
+main{max-width:960px;margin:0 auto;padding:44px 20px}
+.lead{font-size:1.2rem;color:var(--soft);max-width:34em}
+.hero{display:grid;grid-template-columns:1.3fr 1fr;gap:48px;align-items:center}
+.start label{display:block;font-weight:700;margin:24px 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+input:not([type=radio]){flex:1;min-width:180px;font:inherit;padding:12px 14px;border:2px solid var(--ink);border-radius:6px;background:var(--white)}
+button,.button{display:inline-block;font:700 1rem "Atkinson Hyperlegible",system-ui,sans-serif;padding:13px 26px;border:0;border-radius:6px;background:var(--print);color:var(--white);cursor:pointer;text-decoration:none}
+button:hover,.button:hover{background:#9d1249}
+:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+.sheet{background:var(--white);border:2px solid var(--print);padding:22px;transform:rotate(2deg)}
+.line{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--rule)}
+.line:last-child{border:0}
+.line b{width:20px;color:var(--print)}
+.dot{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:2px solid var(--print);border-radius:50%;color:var(--print);font-size:.85rem;font-weight:700}
+.dot.on,input:checked + .dot{background:var(--ink);border-color:var(--ink);color:var(--white)}
+.rules{margin:48px 0 0;padding:20px 20px 0 20px;border-top:2px solid var(--rule)}
+fieldset{margin:0 0 20px;padding:18px 20px;background:var(--white);border:1px solid var(--rule);border-left:6px solid var(--print)}
+legend{float:left;width:100%;margin-bottom:8px;font-weight:700}
+.option{clear:both;display:flex;align-items:center;gap:14px;padding:8px 6px;cursor:pointer}
+.option:hover{background:var(--paper)}
+.option input{position:absolute;opacity:0}
+.option input:focus-visible + .dot{outline:3px solid var(--pen);outline-offset:2px}
+.score{display:flex;flex-wrap:wrap;gap:36px;align-items:center;margin-bottom:36px}
+.ring{display:grid;place-items:center;width:170px;height:170px;border-radius:50%;background:radial-gradient(var(--paper) 60%,transparent 61%),conic-gradient(var(--print) calc(var(--p)*1%),var(--rule) 0)}
+.ring span{font-size:2.2rem;font-weight:800}
+.review{background:var(--white);padding:16px 20px;margin-bottom:14px;border-left:6px solid var(--good)}
+.review.wrong{border-left-color:var(--bad)}
+.review p{margin:4px 0}
+footer{text-align:center;padding:24px;color:var(--soft);font-size:.9rem}
+@media (max-width:720px){.hero{grid-template-columns:1fr}.sheet{display:none}}
