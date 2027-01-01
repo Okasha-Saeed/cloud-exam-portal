@@ -17,7 +17,7 @@ BASE = """<!doctype html>
     {% block status %}{% if g.user %}
     <form action="/logout" method="post" class="who">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <span><b>{{ g.user.name }}</b> <small>{{ CLASSES.get(g.user.class_code, "Student") if g.user.role == "student" else (g.user.subject or "Teacher") }}</small></span><button class="ghost">Log out</button>
+      <span><b>{{ g.user.name }}</b> <small>{{ CLASSES.get(g.user.class_code, "Student") if g.user.role == "student" else g.user.role|title }}</small></span><button class="ghost">Log out</button>
     </form>{% endif %}{% endblock %}
   </header>
   <main>
@@ -32,8 +32,8 @@ HOME = """{% extends "base.html" %}
 <section class="hero">
   <div>
     <h1>Take your cloud computing quiz online</h1>
-    <p class="lead">Timed quizzes with marks as soon as you submit. Teachers upload quizzes and see every result.</p>
-    <div class="row"><a class="button" href="/login">Log in</a><a class="button outline" href="/register">Create account</a></div>
+    <p class="lead">Exam portal of the Department of AI and DS. Timed quizzes, instant marks and result sheets.</p>
+    <div class="row"><a class="button" href="/login">Log in</a>{% if first_run %}<a class="button outline" href="/setup">Set up the admin account</a>{% endif %}</div>
   </div>
   <div class="sheet" aria-hidden="true">
     {% for filled in [1, 0, 3, 2, 1, 3] %}
@@ -46,110 +46,6 @@ HOME = """{% extends "base.html" %}
   <li>Refreshing the page does not reset the time.</li>
   <li>The quiz submits itself when time runs out.</li>
 </ul>
-{% endblock %}"""
-
-PROFILE = """{% extends "base.html" %}
-{% block title %}Complete your profile | Cloud Exam Portal{% endblock %}
-{% block main %}
-<form method="post" class="panel narrow">
-  <h1 class="small">One more step</h1>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  {% if g.user.role == "student" %}
-  <label>Your class <select name="class_code">{% for code, label in CLASSES.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
-  {% else %}
-  <label>Subject name <input name="subject" maxlength="60" required></label>
-  {% endif %}
-  <button>Save</button>
-</form>
-{% endblock %}"""
-
-LOGIN = """{% extends "base.html" %}
-{% block title %}Log in | Cloud Exam Portal{% endblock %}
-{% block main %}
-<form method="post" class="panel narrow">
-  <h1 class="small">Log in</h1>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <label>Registration number (students) or username (teachers) <input name="username" required autocomplete="username"></label>
-  <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
-  <button>Log in</button>
-  <p>New here? <a href="/register">Create an account</a></p>
-</form>
-{% endblock %}"""
-
-REGISTER = """{% extends "base.html" %}
-{% block title %}Create account | Cloud Exam Portal{% endblock %}
-{% block main %}
-{% set f = request.form %}
-<form method="post" class="panel narrow">
-  <h1 class="small">Create account</h1>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="switch">
-    <label><input type="radio" name="role" value="student" {% if f.get("role") != "teacher" %}checked{% endif %}><span>Student</span></label>
-    <label><input type="radio" name="role" value="teacher" {% if f.get("role") == "teacher" %}checked{% endif %}><span>Teacher</span></label>
-  </div>
-  <label>Your name <input name="name" maxlength="60" required autocomplete="name" value="{{ f.get('name', '') }}"></label>
-  <fieldset class="plain" id="student">
-    <label>Program
-      <select name="program" id="program">
-        <option value="DS">Data Science (DS)</option>
-        <option value="AI" {% if f.get("program") == "AI" %}selected{% endif %}>Artificial Intelligence (AI)</option>
-      </select>
-    </label>
-    <label id="ds">Semester
-      <select name="class_ds">{% for code, label in CLASSES.items() if code.startswith("DS") %}<option value="{{ code }}" {% if f.get("class_ds") == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    </label>
-    <label id="ai">Section
-      <select name="class_ai">{% for code, label in CLASSES.items() if code.startswith("AI") %}<option value="{{ code }}" {% if f.get("class_ai") == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    </label>
-    <label>Registration number <input name="regno" maxlength="30" required value="{{ f.get('regno', '') }}"></label>
-  </fieldset>
-  <fieldset class="plain" id="teacher">
-    <label>Subject name <input name="subject" maxlength="60" required value="{{ f.get('subject', '') }}"></label>
-    <label>Username <input name="username" maxlength="30" required value="{{ f.get('username', '') }}"></label>
-    <label>Teacher code <input type="password" name="code" required autocomplete="off"></label>
-  </fieldset>
-  <label>Password (8 characters or more) <input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
-  <button>Create account</button>
-  <p>Already registered? <a href="/login">Log in</a></p>
-</form>
-<script>
-  function show() {
-    const teacher = document.querySelector("[name=role]:checked").value === "teacher";
-    const ai = document.getElementById("program").value === "AI";
-    for (const [id, on] of [["student", !teacher], ["teacher", teacher]]) {
-      const box = document.getElementById(id);
-      box.hidden = box.disabled = !on;
-    }
-    document.getElementById("ds").hidden = ai;
-    document.getElementById("ai").hidden = !ai;
-  }
-  document.querySelector("main form").addEventListener("change", show);
-  show();
-</script>
-{% endblock %}"""
-
-QUIZZES = """{% extends "base.html" %}
-{% block title %}My dashboard | Cloud Exam Portal{% endblock %}
-{% block main %}
-<section class="welcome">
-  <h1>Hello {{ g.user.name }}</h1>
-  <p>{{ CLASSES[g.user.class_code] }}, registration number {{ g.user.username|upper }}</p>
-</section>
-<h2 class="gap">Quizzes for your class</h2>
-{% for quiz in quizzes %}
-<form method="post" action="/quiz/{{ quiz.id }}/start" class="panel item">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div><h2>{{ quiz.title }}</h2><p>{{ quiz.subject }} with {{ quiz.teacher }}. {{ quiz.total }} questions, {{ quiz.minutes }} minutes</p></div>
-  <button>Start quiz</button>
-</form>
-{% else %}<p>No quiz for your class yet.</p>{% endfor %}
-{% if history %}
-<h2 class="gap">Your results</h2>
-<div class="scroll"><table>
-  <tr><th>Subject</th><th>Quiz</th><th>Marks</th><th></th></tr>
-  {% for a in history %}<tr><td>{{ a.subject or "" }}</td><td>{{ a.title }}</td><td>{{ a.score }}/{{ a.total }}</td><td><a href="/result/{{ a.id }}">Review</a></td></tr>{% endfor %}
-</table></div>
-{% endif %}
 {% endblock %}"""
 
 EXAM = """{% extends "base.html" %}
@@ -205,14 +101,15 @@ RESULT = """{% extends "base.html" %}
     <p class="badge">{{ badge }}</p>
     <h1>{{ a.name }} scored {{ percent }}%</h1>
     {% if mine %}<p class="cheer">{{ message }}</p>{% endif %}
-    <p>{{ a.title }}. Time taken {{ took|clock }}.{% if late %} Time was over before the quiz arrived, so no answers were counted.{% endif %}</p>
+    <p>{{ a.title }}. Grade {{ grade }}{% if grade == "F" %} (fail, repeat){% endif %}. Time taken {{ took|clock }}.{% if late %} Time was over before the quiz arrived, so no answers were counted.{% endif %}</p>
     <div class="row">
-      <a class="button light" href="{{ '/teacher/quiz/%d/results' % a.quiz_id if g.user.role == 'teacher' else '/quizzes' }}">Back</a>
+      <a class="button light" href="{{ back }}">Back</a>
       {% if party %}<button type="button" class="light" id="again">Celebrate again</button>{% endif %}
     </div>
   </div>
 </section>
-{% for row in review %}
+{% if review is none %}<p class="notice">Answers will appear here after your teacher closes the quiz.</p>{% endif %}
+{% for row in review or [] %}
 <article class="review {{ 'right' if row.correct else 'wrong' }}">
   <h2>{{ loop.index }}. {{ row.q }}</h2>
   <p><b>{{ "Correct" if row.correct else "Incorrect" }}.</b>
@@ -223,109 +120,280 @@ RESULT = """{% extends "base.html" %}
 {% if party %}<script src="/fireworks.js"></script>{% endif %}
 {% endblock %}"""
 
+SETUP = """{% extends "base.html" %}
+{% block title %}Admin setup | Cloud Exam Portal{% endblock %}
+{% block main %}
+<form method="post" class="panel narrow">
+  <h1 class="small">Admin setup</h1><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <p>This creates the only admin account.</p>
+  <label>Admin username <input name="username" required autocomplete="username"></label>
+  <label>New password <input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+  <label>Confirm password <input type="password" name="confirm" minlength="8" required autocomplete="new-password"></label>
+  <label>Setup code <input type="password" name="code" required autocomplete="off"></label>
+  <button>Create admin</button>
+</form>
+{% endblock %}"""
+
+LOGIN = """{% extends "base.html" %}
+{% block title %}Log in | Cloud Exam Portal{% endblock %}
+{% block main %}
+<form method="post" class="panel narrow">
+  <h1 class="small">Log in</h1><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>Registration number or username <input name="username" required autocomplete="username"></label>
+  <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+  <button>Log in</button>
+  <p><a href="/forgot">Forgot password?</a></p>
+</form>
+{% endblock %}"""
+
+NEWPASS = """{% extends "base.html" %}
+{% block title %}New password | Cloud Exam Portal{% endblock %}
+{% block main %}
+<form method="post" class="panel narrow">
+  <h1 class="small">Choose your own password</h1><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>New password <input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+  <label>Confirm password <input type="password" name="confirm" minlength="8" required autocomplete="new-password"></label>
+  <button>Save password</button>
+</form>
+{% endblock %}"""
+
+FORGOT = """{% extends "base.html" %}
+{% block title %}Forgot password | Cloud Exam Portal{% endblock %}
+{% block main %}
+<div class="panel narrow">
+  <h1 class="small">Forgot password</h1>
+  {% if status %}<p class="notice" role="status">{{ status }}</p>{% endif %}
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Registration number or username <input name="username" required></label>
+    <div class="row"><button name="action" value="ask">Send reset request</button><button class="outline" name="action" value="check">Check my request</button></div>
+  </form>
+  <p><a href="/login">Back to log in</a></p>
+</div>
+{% endblock %}"""
+
+COURSES = """{% extends "base.html" %}
+{% block title %}My courses | Cloud Exam Portal{% endblock %}
+{% block main %}
+<section class="welcome">
+  <h1>Hello {{ g.user.name }}</h1>
+  <p>{{ CLASSES[g.user.class_code] }}, registration number {{ g.user.username|upper }}</p>
+</section>
+<h2 class="gap">My courses</h2>
+<div class="classes">
+  {% for c in courses %}
+  <a class="class" href="/course/{{ c.id }}"><b>{{ c.name }}</b><span>{{ c.code }}</span><span>{{ c.teacher or "Teacher not assigned" }}</span>
+  {% if c.waiting %}<span class="new">Quiz waiting: {{ c.waiting }}</span>{% endif %}</a>
+  {% else %}<p>No course has been added for your class yet.</p>{% endfor %}
+</div>
+{% endblock %}"""
+
+COURSE = """{% extends "base.html" %}
+{% block title %}Course | Cloud Exam Portal{% endblock %}
+{% block main %}
+<p><a href="/courses">Back to my courses</a></p>
+<h1 class="small">{{ course.code }}: {{ course.name }}</h1>
+<nav class="tabs"><a class="{{ 'on' if tab == 'quiz' }}" href="?tab=quiz">Quiz</a><a class="{{ 'on' if tab == 'marks' }}" href="?tab=marks">Marks</a></nav>
+{% if tab == "quiz" %}
+  {% for quiz in waiting %}
+  <form method="post" action="/quiz/{{ quiz.id }}/start" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div><h2>{{ quiz.title }}</h2><p>{{ quiz.total }} questions, {{ quiz.minutes }} minutes, one attempt</p></div>
+    <button>Start quiz</button>
+  </form>
+  {% else %}<p>No quiz is waiting for you in this subject.</p>{% endfor %}
+{% else %}
+  {% if done %}
+  <div class="scroll"><table>
+    <tr><th>Quiz</th><th>Marks</th><th>Percent</th><th>Grade</th><th></th></tr>
+    {% for quiz, a in done %}<tr><td>{{ quiz.title }}</td><td>{{ a.score }}/{{ a.total }}</td><td>{{ percent_of(a.score, a.total) }}%</td><td>{{ grade_of(a.score, a.total) }}</td><td><a href="/result/{{ a.id }}">View</a></td></tr>{% endfor %}
+    <tr><th>Total</th><th>{{ score }}/{{ total }}</th><th>{{ percent_of(score, total) }}%</th><th>{{ grade_of(score, total) }}</th><th></th></tr>
+  </table></div>
+  {% else %}<p>No marks yet.</p>{% endif %}
+{% endif %}
+{% endblock %}"""
+
+ADMIN = """{% extends "base.html" %}
+{% block title %}Admin | Cloud Exam Portal{% endblock %}
+{% block main %}
+<section class="welcome"><h1>Admin dashboard</h1><p>Department of AI and DS</p></section>
+<h2 class="gap">Password reset requests ({{ asks|length }})</h2>
+{% for u in asks %}
+<form method="post" action="/admin/reset/{{ u.id }}" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div><h2>{{ u.name }}</h2><p>{{ u.role|title }}, {{ u.username|upper if u.role == "student" else u.username }}{% if u.class_code %}, {{ CLASSES[u.class_code] }}{% endif %}</p></div>
+  <div class="row"><input name="password" minlength="8" required placeholder="New password" aria-label="New password" autocomplete="off"><button>Reset password</button></div>
+</form>
+{% else %}<p>No requests.</p>{% endfor %}
+<h2 class="gap">Teachers and classes</h2>
+<p><a class="button" href="/admin/teachers">Teachers ({{ teacher_count }})</a></p>
+<div class="classes">
+  {% for code, label in CLASSES.items() %}
+  <a class="class" href="/admin/class/{{ code }}"><b>{{ label }}</b><span>Courses: {{ subjects.get(code, 0) }}</span><span>Students: {{ students.get(code, 0) }}</span></a>
+  {% endfor %}
+</div>
+{% endblock %}"""
+
+ADMIN_TEACHERS = """{% extends "base.html" %}
+{% block title %}Teachers | Cloud Exam Portal{% endblock %}
+{% block main %}
+<p><a href="/admin">Back to admin dashboard</a></p>
+<h1 class="small">Teachers</h1>
+<form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+  <h2>Add a teacher</h2>
+  <label>Teacher name <input name="name" maxlength="60" required></label>
+  <label>Username <input name="username" maxlength="30" required autocomplete="off"></label>
+  <label>Password (8 or more; the teacher keeps this one) <input name="password" minlength="8" required autocomplete="off"></label>
+  <button>Add teacher</button>
+</form>
+{% for t in teachers %}
+<div class="panel">
+  <h2>{{ t.name }} <small>({{ t.username }})</small></h2>
+  <p>{% for c in t.courses %}{{ c.code }} {{ c.name }} ({{ CLASSES[c.class_code] }}){{ "; " if not loop.last }}{% else %}No course assigned. Open a class to assign one.{% endfor %}</p>
+  <form method="post" action="/admin/reset/{{ t.id }}" class="row"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="/admin/teachers">
+    <input name="password" minlength="8" required placeholder="New password" aria-label="New password" autocomplete="off"><button class="outline">Reset password</button></form>
+  <form method="post" class="top" onsubmit="return confirm('Remove this teacher?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ t.id }}"><button class="outline">Remove teacher</button></form>
+</div>
+{% endfor %}
+{% endblock %}"""
+
+ADMIN_CLASS = """{% extends "base.html" %}
+{% block title %}Class | Cloud Exam Portal{% endblock %}
+{% block main %}
+<p><a href="/admin">Back to admin dashboard</a></p>
+<h1 class="small">{{ CLASSES[code] }}</h1>
+{% macro pick(current) %}<select name="teacher_id" aria-label="Teacher"><option value="">No teacher yet</option>{% for t in teachers %}<option value="{{ t.id }}" {% if t.id == current %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select>{% endmacro %}
+<form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="course">
+  <h2>Add a course</h2>
+  <div class="row"><input name="code" maxlength="20" required placeholder="Course code" aria-label="Course code"><input name="name" maxlength="80" required placeholder="Subject name" aria-label="Subject name">{{ pick(none) }}<button>Add course</button></div>
+</form>
+{% for c in courses %}
+<div class="panel item">
+  <div><h2>{{ c.code }}: {{ c.name }}</h2></div>
+  <form method="post" class="row"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="assign"><input type="hidden" name="id" value="{{ c.id }}">{{ pick(c.teacher_id) }}<button class="outline">Save teacher</button></form>
+  <form method="post" onsubmit="return confirm('Delete this course, its quizzes and marks?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete_course"><input type="hidden" name="id" value="{{ c.id }}"><button class="outline">Delete</button></form>
+</div>
+{% endfor %}
+<form method="post" class="panel gap"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="students">
+  <h2>Add students</h2>
+  <label>One student per line: name, registration number <textarea name="list" rows="6" required placeholder="Ali Khan, F23-DS-001"></textarea></label>
+  <label>Temporary password for these students (8 or more) <input name="password" minlength="8" required autocomplete="off"></label>
+  <button>Add students</button>
+</form>
+<h2 class="gap">{{ students|length }} students</h2>
+<div class="scroll"><table>
+  <tr><th>Name</th><th>Registration no.</th><th>Password</th><th>Reset</th><th></th></tr>
+  {% for s in students %}<tr><td>{{ s.name }}</td><td>{{ s.username|upper }}</td><td>{{ "Temporary" if s.must_change else "Set by student" }}</td>
+  <td><form method="post" action="/admin/reset/{{ s.id }}" class="row"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="/admin/class/{{ code }}"><input name="password" minlength="8" required placeholder="New password" aria-label="New password" autocomplete="off"><button class="outline">Reset</button></form></td>
+  <td><form method="post" onsubmit="return confirm('Remove this student and their marks?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="{{ s.id }}"><button class="outline">Remove</button></form></td></tr>{% endfor %}
+</table></div>
+{% endblock %}"""
+
 TEACHER = """{% extends "base.html" %}
 {% block title %}Teacher dashboard | Cloud Exam Portal{% endblock %}
 {% block main %}
-<section class="welcome">
-  <h1>{{ g.user.subject }}</h1>
-  <p>Teacher dashboard of {{ g.user.name }}</p>
-</section>
-<h2 class="gap">Classes</h2>
-<div class="classes">
-  {% for c in cards %}
-  <a class="class {{ 'on' if picked == c.code }}" href="/teacher?class={{ c.code }}">
-    <b>{{ c.label }}</b>
-    <span>Students: {{ c.students }}</span><span>Quizzes: {{ c.quizzes }}</span><span>Attempts: {{ c.taken }}</span>
-  </a>
-  {% endfor %}
+<section class="welcome"><h1>Welcome {{ g.user.name }}</h1><p>Your courses</p></section>
+<div class="classes gap">
+  {% for c in courses %}
+  <a class="class" href="/teacher/course/{{ c.id }}"><b>{{ c.name }}</b><span>{{ c.code }}, {{ CLASSES[c.class_code] }}</span><span>Students: {{ c.students }}</span><span>Quizzes: {{ c.quizzes }}</span></a>
+  {% else %}<p>The admin has not assigned a course to you yet.</p>{% endfor %}
 </div>
-<form method="post" class="panel">
+{% endblock %}"""
+
+TEACHER_COURSE = """{% extends "base.html" %}
+{% block title %}Course | Cloud Exam Portal{% endblock %}
+{% block main %}
+<p><a href="/teacher">Back to my courses</a></p>
+<h1 class="small">{{ course.code }}: {{ course.name }} <small>{{ CLASSES[course.class_code] }}</small></h1>
+<form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <h2>New quiz</h2>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="row">
-    <input name="title" maxlength="80" required placeholder="Quiz title" aria-label="Quiz title">
-    <select name="class_code" aria-label="Class">{% for code, label in CLASSES.items() %}<option value="{{ code }}" {% if picked == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    <input type="number" name="minutes" min="1" max="180" value="5" aria-label="Minutes" class="short">
-    <button>Create quiz</button>
-  </div>
+  <div class="row"><input name="title" maxlength="80" required placeholder="Quiz title" aria-label="Quiz title"><input type="number" name="minutes" min="1" max="180" value="5" aria-label="Minutes" class="short"><button>Create quiz</button></div>
 </form>
-<h2 class="gap">{{ CLASSES[picked] if picked else "All your quizzes" }}</h2>
-{% if picked %}<p><a href="/teacher">Show all classes</a></p>{% endif %}
 {% for quiz in quizzes %}
 <div class="panel item">
-  <div><h2>{{ quiz.title }}</h2><p>{{ CLASSES.get(quiz.class_code, "No class chosen yet: press Edit or upload") }}. {{ quiz.total }} questions, {{ quiz.minutes }} minutes, taken {{ quiz.taken }} time{{ "" if quiz.taken == 1 else "s" }}</p></div>
-  <div class="row"><a class="button outline" href="/teacher/quiz/{{ quiz.id }}">Edit or upload</a><a class="button" href="/teacher/quiz/{{ quiz.id }}/results">Results</a></div>
+  <div><h2>{{ quiz.title }}</h2><p>{{ "Open for students" if quiz.is_open else "Closed" }}. {{ quiz.total }} questions, {{ quiz.minutes }} minutes</p></div>
+  <div class="row"><a class="button outline" href="/teacher/quiz/{{ quiz.id }}">Edit or upload</a><a class="button outline" href="/teacher/quiz/{{ quiz.id }}/results">Results</a><a class="button" href="/teacher/quiz/{{ quiz.id }}/pdf">Download PDF</a></div>
 </div>
-{% else %}<p>No quiz here yet.</p>{% endfor %}
+{% endfor %}
+<h2 class="gap">Students and marks</h2>
+<div class="scroll"><table>
+  <tr><th>Name</th><th>Registration no.</th>{% for quiz in quizzes %}<th>{{ quiz.title }}</th>{% endfor %}</tr>
+  {% for s in students %}<tr><td>{{ s.name }}</td><td>{{ s.username|upper }}</td>
+  {% for quiz in quizzes %}{% set a = marks.get((s.id, quiz.id)) %}<td>{% if a %}{{ a.score }}/{{ a.total }} ({{ grade_of(a.score, a.total) }}){% else %}-{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+{% if not students %}<p>The admin has not added students to this class yet.</p>{% endif %}
 {% endblock %}"""
 
 EDIT = """{% extends "base.html" %}
 {% block title %}Edit quiz | Cloud Exam Portal{% endblock %}
 {% block main %}
-<p><a href="/teacher">Back to dashboard</a></p>
+<p><a href="/teacher/course/{{ course.id }}">Back to {{ course.code }}</a></p>
 <h1 class="small">{{ quiz.title }}</h1>
-<form method="post" enctype="multipart/form-data" class="panel">
+<form method="post" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="open">
+  <div><h2>{{ "This quiz is open" if quiz.is_open else "This quiz is closed" }}</h2><p>{{ "Students can take it now. They see the answers after you close it." if quiz.is_open else "Students cannot start it until you open it." }}</p></div>
+  <button>{{ "Close quiz" if quiz.is_open else "Open for students" }}</button>
+</form>
+<form method="post" enctype="multipart/form-data" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="upload">
   <h2>Upload questions from a CSV file</h2>
   <p>Columns: question, A, B, C, D, correct letter. <a href="/sample.csv">Download a sample file</a></p>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="upload">
   <div class="row"><input type="file" name="file" accept=".csv" required aria-label="CSV file"><button>Upload</button></div>
 </form>
-<form method="post" class="panel">
+<form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
   <h2>Add one question</h2>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
   <label>Question <input name="text" required></label>
   {% for i in range(4) %}<label>Option {{ "ABCD"[i] }} <input name="o{{ i }}" required></label>{% endfor %}
   <label>Correct answer <select name="answer">{% for i in range(4) %}<option value="{{ i }}">{{ "ABCD"[i] }}</option>{% endfor %}</select></label>
   <button>Add question</button>
 </form>
-<form method="post" class="panel">
-  <h2>Class and time limit</h2>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="time">
-  <div class="row"><select name="class_code" aria-label="Class">{% for code, label in CLASSES.items() %}<option value="{{ code }}" {% if quiz.class_code == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input type="number" name="minutes" min="1" max="180" value="{{ quiz.minutes }}" aria-label="Minutes" class="short"><button>Save</button></div>
+<form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="time">
+  <h2>Time limit in minutes</h2>
+  <div class="row"><input type="number" name="minutes" min="1" max="180" value="{{ quiz.minutes }}" aria-label="Minutes" class="short"><button>Save time</button></div>
 </form>
 <h2 class="gap">{{ questions|length }} questions</h2>
-{% if not questions %}
-<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="sample"><button class="outline">Add 10 sample cloud questions</button></form>
-{% endif %}
+{% if not questions %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="sample"><button class="outline">Add 10 sample cloud questions</button></form>{% endif %}
 {% for item in questions %}
-<form method="post" class="panel item">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="question" value="{{ item.id }}">
+<form method="post" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="question" value="{{ item.id }}">
   <div><b>{{ loop.index }}. {{ item.text }}</b><p>Correct: {{ item.options[item.answer] }}</p></div>
   <button class="outline">Remove</button>
 </form>
 {% endfor %}
-<form method="post" class="gap" onsubmit="return confirm('Delete this quiz and all of its results?')">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete_quiz">
-  <button class="outline">Delete this quiz</button>
-</form>
+<form method="post" class="gap" onsubmit="return confirm('Delete this quiz and all of its marks?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete_quiz"><button class="outline">Delete this quiz</button></form>
 {% endblock %}"""
 
 RESULTS = """{% extends "base.html" %}
 {% block title %}Results | Cloud Exam Portal{% endblock %}
 {% block main %}
-<p><a href="/teacher">Back to dashboard</a></p>
+<p><a href="/teacher/course/{{ course.id }}">Back to {{ course.code }}</a></p>
 <h1 class="small">{{ quiz.title }}: results</h1>
-{% if not count %}<p>No student has finished this quiz yet.</p>{% else %}
-<p class="lead">{{ count }} attempt{{ "" if count == 1 else "s" }}. Average marks {{ average }}%. Average time {{ average_time|clock }}.</p>
-<section class="panel">
-  <h2>How marks are spread</h2>
-  {% for label, n in bands %}<div class="graph"><span>{{ label }}</span><div><i style="width: {{ n * 100 / most }}%"></i></div><b>{{ n }}</b></div>{% endfor %}
-</section>
-<section class="panel">
-  <h2>Time taken by each attempt</h2>
-  {% for a in rows %}<div class="graph"><span>{{ a.name }}</span><div><i style="width: {{ [100, a.took * 100 / (quiz.minutes * 60)]|min }}%"></i></div><b>{{ a.took|clock }}</b></div>{% endfor %}
-</section>
-<section class="panel">
-  <h2>Correct answers per question (hardest first)</h2>
-  {% for q, percent in hardest %}<div class="graph"><span>{{ q }}</span><div><i style="width: {{ percent }}%"></i></div><b>{{ percent }}%</b></div>{% endfor %}
-</section>
-<div class="scroll"><table>
-  <tr><th>Student</th><th>Registration no.</th><th>Class</th><th>Marks</th><th>Time</th><th></th></tr>
-  {% for a in rows %}<tr><td>{{ a.name }}</td><td>{{ a.username|upper }}</td><td>{{ CLASSES.get(a.class_code, "") }}</td><td>{{ a.score }}/{{ a.total }}</td><td>{{ a.took|clock }}</td><td><a href="/result/{{ a.id }}">Review</a></td></tr>{% endfor %}
-</table></div>
+<p><a class="button" href="/teacher/quiz/{{ quiz.id }}/pdf">Download PDF</a></p>
+<p class="lead">{{ count }} of {{ rows|length }} students attempted. Average marks {{ average }}%. Average time {{ average_time|clock }}.</p>
+{% if count %}
+<section class="panel"><h2>Grades</h2>{% for label, n in bands %}<div class="graph"><span>{{ label }}</span><div><i style="width: {{ n * 100 / most }}%"></i></div><b>{{ n }}</b></div>{% endfor %}</section>
+<section class="panel"><h2>Time taken</h2>{% for a in done %}<div class="graph"><span>{{ a.name }}</span><div><i style="width: {{ [100, a.took * 100 / (quiz.minutes * 60)]|min }}%"></i></div><b>{{ a.took|clock }}</b></div>{% endfor %}</section>
+<section class="panel"><h2>Correct answers per question (hardest first)</h2>{% for q, percent in hardest %}<div class="graph"><span>{{ q }}</span><div><i style="width: {{ percent }}%"></i></div><b>{{ percent }}%</b></div>{% endfor %}</section>
 {% endif %}
+<div class="scroll"><table>
+  <tr><th>Name</th><th>Registration no.</th><th>Marks</th><th>Grade</th><th></th><th></th></tr>
+  {% for a in rows %}<tr><td>{{ a.name }}</td><td>{{ a.username|upper }}</td>
+  {% if a.attempt_id %}<td>{{ a.score }}/{{ a.total }}</td><td>{{ grade_of(a.score, a.total) }}</td><td><a href="/result/{{ a.attempt_id }}">Review</a></td>
+  <td><form method="post" onsubmit="return confirm('Delete these marks and let the student try again?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="attempt" value="{{ a.attempt_id }}"><button class="outline">Allow retake</button></form></td>
+  {% else %}<td>Not attempted</td><td>-</td><td></td><td></td>{% endif %}</tr>{% endfor %}
+</table></div>
 {% endblock %}"""
 
-PAGES = {"base.html": BASE, "home.html": HOME, "login.html": LOGIN, "profile.html": PROFILE, "register.html": REGISTER,
-         "quizzes.html": QUIZZES, "exam.html": EXAM, "result.html": RESULT,
-         "teacher.html": TEACHER, "edit.html": EDIT, "results.html": RESULTS}
+PAGES = {
+    "base.html": BASE,
+    "home.html": HOME,
+    "exam.html": EXAM,
+    "result.html": RESULT,
+    "setup.html": SETUP,
+    "login.html": LOGIN,
+    "new_password.html": NEWPASS,
+    "forgot.html": FORGOT,
+    "courses.html": COURSES,
+    "course.html": COURSE,
+    "admin.html": ADMIN,
+    "admin_teachers.html": ADMIN_TEACHERS,
+    "admin_class.html": ADMIN_CLASS,
+    "teacher.html": TEACHER,
+    "teacher_course.html": TEACHER_COURSE,
+    "edit.html": EDIT,
+    "results.html": RESULTS,
+}

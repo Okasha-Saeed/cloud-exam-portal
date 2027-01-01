@@ -71,6 +71,8 @@ def add_column(table, column, kind):
 def setup():
     key = "SERIAL PRIMARY KEY" if URL else "INTEGER PRIMARY KEY AUTOINCREMENT"
     for table in (
+        f"""courses (id {key}, class_code TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
+            teacher_id INTEGER, UNIQUE (class_code, code))""",
         f"""users (id {key}, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
             password_hash TEXT NOT NULL, role TEXT NOT NULL)""",
         f"""quizzes (id {key}, title TEXT NOT NULL, minutes INTEGER NOT NULL)""",
@@ -87,6 +89,11 @@ def setup():
     add_column("users", "subject", "TEXT")
     add_column("quizzes", "teacher_id", "INTEGER")
     add_column("quizzes", "class_code", "TEXT")
+    add_column("quizzes", "course_id", "INTEGER")
+    add_column("quizzes", "is_open", "INTEGER DEFAULT 0")
+    add_column("users", "must_change", "INTEGER DEFAULT 0")
+    add_column("users", "reset_at", "DOUBLE PRECISION")
+    add_column("users", "reset_done", "INTEGER DEFAULT 0")
     if URL:  # two teachers may use the same quiz title
         run("ALTER TABLE quizzes DROP CONSTRAINT IF EXISTS quizzes_title_key")
     commit()

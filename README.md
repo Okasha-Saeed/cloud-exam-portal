@@ -1,9 +1,7 @@
 # Cloud Exam Portal
 
-Online quiz app with student and teacher logins, a server-side timer, automatic marking,
-quiz upload from CSV and a teacher dashboard with graphs.
-Six classes (DS semesters 1, 3, 5, 7 and AI sections A, B); each teacher has their own subject dashboard.
-Semester project for Cloud Computing (Flask, GitHub, Vercel).
+Exam portal for the Department of AI and DS. Semester project for Cloud Computing
+(Flask, PostgreSQL, GitHub, Vercel).
 
 Live site: https://cloud-exam-portal-livid.vercel.app
 
@@ -12,23 +10,34 @@ Live site: https://cloud-exam-portal-livid.vercel.app
 - usaid8260-dotcom
 - MHassaanAli-hub
 
+## Roles
+- **Admin:** adds teachers, courses (code and subject) and students for six classes
+  (DS semesters 1, 3, 5, 7 and AI sections A, B), assigns teachers and resets passwords.
+- **Teacher:** creates and opens quizzes, uploads questions from CSV, sees marks and graphs,
+  downloads a PDF result sheet.
+- **Student:** changes the temporary password on first login, takes each quiz once, sees marks.
+
+Grades: A 80-100, B 60-79, C 40-59, D 30-39, F below 30 (fail, repeat).
+
 ## Files
-- `app.py` - routes, login, timer, marking and dashboard
+- `app.py` - login, passwords and student pages
+- `staff.py` - admin and teacher pages
+- `core.py` - classes, marking and grades
+- `report.py` - PDF result sheet
 - `db.py` - database (PostgreSQL online, SQLite on your computer)
 - `pages.py` - HTML pages
 - `questions.py` - sample questions a teacher can add
-- `style.css`, `favicon.svg` - theme and tab icon
-- `fireworks.js` - celebration for marks of 80% and above
+- `style.css`, `favicon.svg`, `fireworks.js` - theme, tab icon and celebration
 
 ## Settings (environment variables, never commit them)
 - `SECRET_KEY` - signs the login session
 - `DATABASE_URL` - PostgreSQL connection, set by the hosting platform
-- `TEACHER_CODE` - needed to create a teacher account
+- `ADMIN_CODE` (or `TEACHER_CODE`) - needed once, to create the admin account
 
 ## Run on Windows
     python -m venv venv
     venv\Scripts\python -m pip install -r requirements.txt
-    $env:TEACHER_CODE="choose-your-own-code"
+    $env:ADMIN_CODE="choose-your-own-code"
     venv\Scripts\python app.py
 
 Open http://127.0.0.1:5000

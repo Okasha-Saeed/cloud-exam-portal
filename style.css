@@ -107,3 +107,13 @@ select{width:100%}
 .class span{color:var(--soft);font-size:.95rem}
 .class:hover,.class.on{background:#e8f1ff;border-color:var(--print)}
 body{min-height:100vh;background-repeat:no-repeat;background-color:var(--paper)}
+/* courses, tabs and admin */
+textarea{display:block;width:100%;font:inherit;padding:12px 14px;border:2px solid var(--ink);border-radius:6px;background:var(--white)}
+.class .new{margin-top:8px;color:var(--print);font-weight:700}
+.tabs{display:flex;gap:8px;margin:0 0 20px}
+.tabs a{padding:10px 26px;border:2px solid var(--print);border-radius:8px;color:var(--print);font-weight:700;text-decoration:none}
+.tabs a.on{background:var(--print);color:var(--white)}
+td .row{flex-wrap:nowrap}
+td input:not([type=radio]){min-width:130px;padding:8px}
+td button{padding:9px 14px}
+.top{margin-top:10px}
