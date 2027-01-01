@@ -219,10 +219,6 @@ def teacher():
 def teacher_course(course_id):
     course = own_course(course_id)
     if request.method == "POST":
-        if request.form.get("action") == "students":
-            add_students(course["class_code"])
-            db.commit()
-            return redirect(f"/teacher/course/{course_id}")
         title = field("title")
         if title:
             row = db.one("INSERT INTO quizzes (title, minutes, course_id, teacher_id, class_code) "

@@ -334,7 +334,6 @@ TEACHER_COURSE = """{% extends "base.html" %}
   <div class="row"><a class="button outline" href="/teacher/quiz/{{ quiz.id }}">Edit or upload</a><a class="button outline" href="/teacher/quiz/{{ quiz.id }}/results">Results</a><a class="button" href="/teacher/quiz/{{ quiz.id }}/pdf">Result sheet</a><a class="button" href="/teacher/quiz/{{ quiz.id }}/course-file">Course file</a></div>
 </div>
 {% endfor %}
-""" + ROSTER + """
 <h2 class="gap">Students and marks</h2>
 <div class="scroll"><table>
   <tr><th>Name</th><th>Registration no.</th>{% for quiz in quizzes %}<th>{{ quiz.title }}</th>{% endfor %}</tr>
