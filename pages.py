@@ -31,7 +31,7 @@ HOME = """{% extends "base.html" %}
 {% block main %}
 <section class="hero">
   <div>
-    <h1>Take your cloud computing quiz online</h1>
+    <h1>Take your quizzes online</h1>
     <p class="lead">Exam portal of the Department of AI and DS. Timed quizzes, instant marks and result sheets.</p>
     <div class="row"><a class="button" href="/login">Log in</a>{% if first_run %}<a class="button outline" href="/setup">Set up the admin account</a>{% endif %}</div>
   </div>
