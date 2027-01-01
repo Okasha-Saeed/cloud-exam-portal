@@ -106,3 +106,4 @@ select{width:100%}
 .class b{font-size:1.1rem}
 .class span{color:var(--soft);font-size:.95rem}
 .class:hover,.class.on{background:#e8f1ff;border-color:var(--print)}
+body{min-height:100vh;background-repeat:no-repeat;background-color:var(--paper)}
