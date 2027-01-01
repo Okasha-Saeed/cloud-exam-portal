@@ -1,6 +1,6 @@
-# Cloud Exam Portal
+# University Quiz Portal
 
-Exam portal for the Department of AI and DS. Semester project for Cloud Computing
+Quiz portal for the Department of AI and DS. Semester project for Cloud Computing
 (Flask, PostgreSQL, GitHub, Vercel).
 
 Live site: https://cloud-exam-portal-livid.vercel.app
@@ -10,10 +10,10 @@ Individual project by Okasha-Saeed.
 
 ## Roles
 - **Admin:** adds teachers, courses (code and subject) and students for six classes
-  (DS semesters 1, 3, 5, 7 and AI sections A, B), assigns teachers and resets passwords.
+  (DS semesters 1, 3, 5, 7 and AI sections A, B), assigns teachers and resets passwords. Students can be uploaded from an Excel or CSV file.
 - **Teacher:** creates and opens quizzes with MCQs and short questions, uploads questions from CSV,
   marks short answers, sees graphs, and downloads the result sheet, each solved quiz and a
-  course file PDF.
+  course file PDF. Can also upload a class list (Excel or CSV).
 - **Student:** changes the temporary password on first login, takes each quiz once, sees marks.
 
 Grades: A 80-100, B 60-79, C 40-59, D 30-39, F below 30 (fail, repeat).
@@ -21,6 +21,7 @@ Grades: A 80-100, B 60-79, C 40-59, D 30-39, F below 30 (fail, repeat).
 ## Files
 - `app.py` - login, passwords and student pages
 - `staff.py` - admin and teacher pages
+- `roster.py` - reads class lists from Excel or CSV
 - `core.py` - classes, marking and grades
 - `report.py` - PDF result sheet
 - `db.py` - database (PostgreSQL online, SQLite on your computer)

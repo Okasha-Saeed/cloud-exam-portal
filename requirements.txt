@@ -2,3 +2,4 @@ flask
 gunicorn
 psycopg[binary]
 fpdf2
+openpyxl

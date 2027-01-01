@@ -17,7 +17,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-app.config.update(MAX_CONTENT_LENGTH=200 * 1024, SESSION_COOKIE_SAMESITE="Lax",
+app.config.update(MAX_CONTENT_LENGTH=1024 * 1024, SESSION_COOKIE_SAMESITE="Lax",
                   SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")))
 app.jinja_loader = DictLoader(PAGES)
 app.teardown_appcontext(db.close)
@@ -190,6 +190,7 @@ def courses():
 @login_required("student")
 def course(course_id):
     row = course_for_student(course_id)
+    teacher = db.one("SELECT name FROM users WHERE id = ?", (row["teacher_id"],))
     mine = {a["quiz_id"]: a for a in db.run(
         "SELECT a.* FROM attempts a JOIN quizzes z ON z.id = a.quiz_id "
         "WHERE a.user_id = ? AND z.course_id = ?", (g.user["id"], course_id))}
@@ -204,7 +205,7 @@ def course(course_id):
             waiting.append(quiz)
     tab = "marks" if request.args.get("tab") == "marks" else "quiz"
     score, total = (sum(a[key] for _, a in done if not a["pending"]) for key in ("score", "total"))
-    return render_template("course.html", course=row, waiting=waiting, done=done, tab=tab,
+    return render_template("course.html", teacher=teacher, course=row, waiting=waiting, done=done, tab=tab,
                            score=score, total=total)
 
 
@@ -238,7 +239,7 @@ def attempt(attempt_id):
     quiz = find("quizzes", row["quiz_id"])
     # The server keeps the clock, so refreshing the page does not add time.
     left = max(0, int(quiz["minutes"] * 60 - (time.time() - row["started"])))
-    return render_template("exam.html", quiz=quiz, questions=questions_of(quiz["id"]), left=left)
+    return render_template("quiz.html", quiz=quiz, questions=questions_of(quiz["id"]), left=left)
 
 
 def cheer(percent):

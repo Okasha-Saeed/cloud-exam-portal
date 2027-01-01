@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import re
+import secrets
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request
 from werkzeug.security import generate_password_hash
@@ -10,6 +11,7 @@ from werkzeug.security import generate_password_hash
 import db
 from core import (CLASSES, answers_of, finalize_expired, find, login_required, percent_of, questions_of, totals)
 from questions import QUESTIONS
+from roster import read_roster
 from report import course_file, result_sheet, solved_quiz
 
 staff = Blueprint("staff", __name__)
@@ -77,14 +79,16 @@ def admin_teachers():
                 flash("Teacher removed. Their courses have no teacher now.")
         else:
             name, username, password = field("name", 60), field("username", 30).lower(), field("password", 100)
-            if not name or not USERNAME.fullmatch(username) or len(password) < 8:
-                flash("Enter a name, a username (3 to 30 letters or digits) and a password of 8 or more.")
+            if not name or not USERNAME.fullmatch(username) or 0 < len(password) < 8:
+                flash("Enter a name and a username (3 to 30 letters or digits). A password needs 8 or more.")
             else:
+                # Without a password nobody can log in until the admin sets one with Reset password.
                 row = db.one("INSERT INTO users (username, name, password_hash, role) "
                              "VALUES (?,?,?,'teacher') ON CONFLICT (username) DO NOTHING RETURNING id",
-                             (username, name, generate_password_hash(password)))
-                flash(f"Teacher {name} added. Tell them the username and password."
-                      if row else "That username is already used.")
+                             (username, name, generate_password_hash(password or secrets.token_urlsafe(32))))
+                note = ("Tell them the username and password." if password
+                        else "Set a password with Reset password before they log in.")
+                flash(f"Teacher {name} added. {note}" if row else "That username is already used.")
         db.commit()
         return redirect("/admin/teachers")
     rows = teachers()
@@ -118,7 +122,7 @@ def admin_class(code):
                 db.run("DELETE FROM courses WHERE id = ?", (row["id"],))
                 flash("Course and its quizzes deleted.")
         elif action == "students":
-            add_students(code, request.form.get("list", ""), request.form.get("password", ""))
+            add_students(code)
         elif action == "remove":
             who = find("users", request.form.get("id", type=int))
             if who["role"] == "student" and who["class_code"] == code:
@@ -133,28 +137,43 @@ def admin_class(code):
                            teachers=teachers())
 
 
-def add_students(code, text, password):
-    """One student per line: name, registration number."""
+def add_students(code):
+    """Add students to a class from an uploaded file and/or typed lines (name, registration number)."""
+    password = request.form.get("password", "")
     if len(password) < 8:
         flash("The temporary password needs at least 8 characters.")
         return
-    added, skipped = 0, []
-    for line in text.splitlines()[:100]:
-        if not line.strip():
-            continue
-        name, _, number = line.replace("\t", ",").rpartition(",")
-        name, number = name.strip()[:60], number.strip().lower()
-        if not name or not USERNAME.fullmatch(number):
-            skipped.append(line.strip()[:40])
+    pairs, skipped = [], []
+    upload = request.files.get("roster")
+    if upload and upload.filename:
+        pairs, error = read_roster(upload)
+        if error:
+            flash(error)
+            return
+    for line in request.form.get("list", "").splitlines():
+        if line.strip():
+            name, _, number = line.replace("\t", ",").rpartition(",")
+            if name.strip() and USERNAME.fullmatch(number.strip().lower()):
+                pairs.append((name.strip(), number.strip().lower()))
+            else:
+                skipped.append(line.strip()[:40])
+    if not pairs and not skipped:
+        flash("Choose a file or type at least one student.")
+        return
+    if len(pairs) > 200:
+        flash("Add at most 200 students at a time.")
+        return
+    added = 0
+    for name, number in pairs:
+        if db.one("SELECT id FROM users WHERE username = ?", (number,)):
+            skipped.append(number.upper() + " (already added)")
             continue
         row = db.one("INSERT INTO users (username, name, password_hash, role, class_code, must_change) "
                      "VALUES (?,?,?,'student',?,1) ON CONFLICT (username) DO NOTHING RETURNING id",
-                     (number, name, generate_password_hash(password), code))
-        if row:
-            added += 1
-        else:
-            skipped.append(number.upper() + " (already added)")
-    flash(f"{added} students added." + (" Skipped: " + "; ".join(skipped) if skipped else ""))
+                     (number, name[:60], generate_password_hash(password), code))
+        added += bool(row)
+    more = f" and {len(skipped) - 5} more" if len(skipped) > 5 else ""
+    flash(f"{added} students added." + (" Skipped: " + "; ".join(skipped[:5]) + more if skipped else ""))
 
 
 # ---------- teacher ----------
@@ -200,6 +219,10 @@ def teacher():
 def teacher_course(course_id):
     course = own_course(course_id)
     if request.method == "POST":
+        if request.form.get("action") == "students":
+            add_students(course["class_code"])
+            db.commit()
+            return redirect(f"/teacher/course/{course_id}")
         title = field("title")
         if title:
             row = db.one("INSERT INTO quizzes (title, minutes, course_id, teacher_id, class_code) "
