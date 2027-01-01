@@ -1,5 +1,6 @@
 """PDF result sheet for one quiz."""
 from datetime import datetime, timedelta, timezone
+from itertools import zip_longest
 
 from fpdf import FPDF
 from fpdf.fonts import FontFace
@@ -36,12 +37,12 @@ def banner(pdf, subtitle):
 def details(pdf, left, right):
     """Two columns of labelled values."""
     y = pdf.get_y()
-    for one, two in zip(left, right):
+    for one, two in zip_longest(left, right, fillvalue=("", "")):
         bottom = y
         for x, label_width, (label, value) in ((10, 36, one), (112, 30, two)):
             pdf.set_xy(x, y)
             pdf.set_font("Helvetica", "B", 10)
-            pdf.cell(label_width, 6, label + ":")
+            pdf.cell(label_width, 6, label + ":" if label else "")
             pdf.set_font("Helvetica", "", 10)
             pdf.multi_cell(98 - label_width if x == 10 else 88 - label_width, 6, clean(value))
             bottom = max(bottom, pdf.get_y())
@@ -78,7 +79,9 @@ def draw_result_sheet(pdf, course, quiz, teacher, rows):
     grades = [grade_of(r["score"], r["total"]) for r in marked if not r.get("pending")]
     absent = len(rows) - len(marked)
     banner(pdf, "Quiz Result Sheet")
+    total = max((r["total"] or 0 for r in marked), default=0)
     details(pdf, course_details(course), (("Teacher", teacher), ("Quiz", quiz["title"]),
+                                          ("Total marks", total or "-"),
                                           ("Date", today()), ("Total students", len(rows))))
     pdf.set_font("Helvetica", "", 10)
     pdf.set_fill_color(255, 255, 255)
@@ -91,31 +94,11 @@ def draw_result_sheet(pdf, course, quiz, teacher, rows):
             elif row.get("pending"):
                 marks, grade = "Not checked", "-"
             else:
-                marks, grade = f"{row['score']}/{row['total']}", grade_of(row["score"], row["total"])
+                marks, grade = str(row["score"]), grade_of(row["score"], row["total"])
             table.row((str(number), clean(row["name"]), clean(row["username"].upper()), marks, grade))
     failed = grades.count("F")
 
-    # Graph: one coloured bar per grade, plus the absent students
-    if pdf.will_page_break(105):
-        pdf.add_page()
-    pdf.ln(6)
-    pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 7, "Grades graph", new_x="LMARGIN", new_y="NEXT")
-    bars = [(label, grades.count(letter), colour) for letter, label, colour in BARS]
-    bars.append(("Absent", absent, (148, 163, 184)))
-    most = max([count for _, count, _ in bars] + [1])
-    pdf.set_font("Helvetica", "", 10)
-    for label, count, colour in bars:
-        y = pdf.get_y() + 1
-        pdf.set_xy(10, y)
-        pdf.cell(38, 6, label)
-        pdf.set_fill_color(241, 245, 249)
-        pdf.rect(48, y, 135, 6, style="F")
-        if count:
-            pdf.set_fill_color(*colour)
-            pdf.rect(48, y, 135 * count / most, 6, style="F")
-        pdf.set_xy(186, y)
-        pdf.cell(14, 6, str(count), align="R", new_x="LMARGIN", new_y="NEXT")
+    draw_grade_chart(pdf, grades, absent)
 
     # Coloured summary boxes
     y = pdf.get_y() + 5
@@ -131,13 +114,72 @@ def draw_result_sheet(pdf, course, quiz, teacher, rows):
         pdf.set_xy(x, y + 9)
         pdf.set_font("Helvetica", "", 9)
         pdf.cell(44.5, 5, label, align="C")
-    pdf.set_xy(10, y + 20)
+    pdf.set_xy(10, y + 16)
+    draw_signatures(pdf)
+
+
+def draw_grade_chart(pdf, grades, absent):
+    """Bar chart: grades along the x axis, number of students up the y axis."""
+    if pdf.will_page_break(95):
+        pdf.add_page()
+    pdf.ln(6)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 7, "Grades graph", new_x="LMARGIN", new_y="NEXT")
+    bars = [(letter, grades.count(letter), colour) for letter, _, colour in BARS]
+    bars.append(("Absent", absent, (148, 163, 184)))
+    most = max([count for _, count, _ in bars] + [1])
+    step = max(1, -(-most // 5))  # at most five gridlines, whole students only
+    ceiling = step * -(-most // step)
+    left, right, top, height = 28, 198, pdf.get_y() + 6, 55
+    bottom = top + height
     pdf.set_font("Helvetica", "", 9)
-    pdf.cell(0, 5, "Grades: A 80-100%, B 60-79%, C 40-59%, D 30-39%, F below 30% (fail, repeat)",
-             new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(12)
-    pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 6, "Teacher signature: ______________________")
+    pdf.set_draw_color(203, 213, 225)
+    for value in range(0, ceiling + 1, step):
+        y = bottom - height * value / ceiling
+        pdf.line(left, y, right, y)
+        pdf.set_xy(left - 11, y - 2.5)
+        pdf.cell(9, 5, str(value), align="R")
+    slot = (right - left) / len(bars)
+    for number, (label, count, colour) in enumerate(bars):
+        x = left + number * slot
+        tall = height * count / ceiling
+        if count:
+            pdf.set_fill_color(*colour)
+            pdf.rect(x + slot * 0.2, bottom - tall, slot * 0.6, tall, style="F")
+        pdf.set_xy(x, bottom - tall - 5)
+        pdf.cell(slot, 5, str(count), align="C")
+        pdf.set_xy(x, bottom + 1)
+        pdf.cell(slot, 5, label, align="C")
+    pdf.set_draw_color(*INK)
+    pdf.line(left, top, left, bottom)
+    pdf.line(left, bottom, right, bottom)
+    pdf.set_draw_color(0)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_xy(left, bottom + 7)
+    pdf.cell(right - left, 5, "Grades", align="C")
+    middle = top + height / 2
+    with pdf.rotation(90, 14, middle):
+        # text() takes a point, so a rotated title can start left of the page edge safely
+        pdf.text(14 - pdf.get_string_width("Number of students") / 2, middle, "Number of students")
+    pdf.set_xy(10, bottom + 17)
+
+
+def draw_signatures(pdf):
+    """Three signature lines side by side, kept together on one page."""
+    if pdf.will_page_break(32):
+        pdf.add_page()
+    y = pdf.get_y() + 20
+    pdf.set_draw_color(*INK)
+    pdf.set_font("Helvetica", "B", 10)
+    names = (("Teacher",), ("Coordinator",), ("Chairperson", "Dept of AI and DS"))
+    for number, lines in enumerate(names):
+        x = 10 + number * 66
+        pdf.line(x, y, x + 58, y)
+        for row, text in enumerate(lines):
+            pdf.set_xy(x, y + 1 + row * 5)
+            pdf.cell(58, 5, text, align="C")
+    pdf.set_draw_color(0)
+    pdf.set_xy(10, y + 12)
 
 
 def result_sheet(course, quiz, teacher, rows):
