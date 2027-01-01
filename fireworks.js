@@ -54,5 +54,5 @@
   window.addEventListener("resize", resize);
   const again = document.getElementById("again");
   if (again) again.addEventListener("click", show);
-  show();
+  if (canvas.dataset.auto) show(); // by itself only the first time the result is opened
 })();

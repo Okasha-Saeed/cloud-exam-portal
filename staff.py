@@ -419,8 +419,10 @@ def mark(attempt_id):
         score, penalty = apply_penalty(score, row["warnings"])
         data = json.loads(row["review"])
         data["rows"] = answers
-        db.run("UPDATE attempts SET score = ?, total = ?, pending = ?, penalty = ?, review = ? WHERE id = ?",
-               (score, total, pending, penalty, json.dumps(data), attempt_id))
+        changed = (score, pending) != (row["score"], row["pending"])
+        db.run("UPDATE attempts SET score = ?, total = ?, pending = ?, penalty = ?, review = ?, seen = ? "
+               "WHERE id = ?", (score, total, pending, penalty, json.dumps(data),
+                                0 if changed else row["seen"], attempt_id))
         db.commit()
         flash(f"Marks saved for {student['name']}.")
         return redirect(f"/teacher/quiz/{quiz['id']}/results")

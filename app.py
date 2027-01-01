@@ -181,9 +181,11 @@ def courses():
     rows = db.run("SELECT c.id, c.code, c.name, t.name AS teacher, "
                   "(SELECT COUNT(*) FROM quizzes z WHERE z.course_id = c.id AND z.is_open = 1 "
                   " AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.quiz_id = z.id AND a.user_id = ? "
-                  " AND a.finished IS NOT NULL)) AS waiting "
+                  " AND a.finished IS NOT NULL)) AS waiting, "
+                  "(SELECT COUNT(*) FROM attempts a JOIN quizzes z ON z.id = a.quiz_id WHERE z.course_id = c.id "
+                  " AND a.user_id = ? AND a.finished IS NOT NULL AND a.pending = 0 AND a.seen = 0) AS fresh "
                   "FROM courses c LEFT JOIN users t ON t.id = c.teacher_id "
-                  "WHERE c.class_code = ? ORDER BY c.code", (g.user["id"], g.user["class_code"]))
+                  "WHERE c.class_code = ? ORDER BY c.code", (g.user["id"], g.user["id"], g.user["class_code"]))
     return render_template("courses.html", courses=rows)
 
 
@@ -204,9 +206,9 @@ def course(course_id):
             done.append((quiz, attempt_row))
         elif attempt_row or (quiz["is_open"] and quiz["total"]):
             waiting.append(quiz)
-    tab = "marks" if request.args.get("tab") == "marks" else "quiz"
-    score, total = (sum(a[key] for _, a in done if not a["pending"]) for key in ("score", "total"))
-    return render_template("course.html", teacher=teacher, course=row, waiting=waiting, done=done, tab=tab,
+    # A new result is counted only after the student has opened it.
+    score, total = (sum(a[key] for _, a in done if a["seen"] and not a["pending"]) for key in ("score", "total"))
+    return render_template("course.html", teacher=teacher, course=row, waiting=waiting, done=done,
                            score=score, total=total)
 
 
@@ -307,16 +309,20 @@ def result(attempt_id):
     data = json.loads(row["review"])
     percent = percent_of(row["score"], row["total"])
     badge, message = cheer(percent)
+    first = mine and not row["pending"] and not row["seen"]
+    if first:
+        db.run("UPDATE attempts SET seen = 1 WHERE id = ?", (attempt_id,))
+        db.commit()
     return render_template(
         "result.html", a=row, late=data["late"],
         warning_log=[(seconds, WARNING_REASONS.get(why, why))
                      for seconds, why in json.loads(row["warning_log"] or "[]")], percent=percent, mine=mine, badge=badge,
-        message=message, party=mine and percent >= PARTY_PERCENT and not row["pending"],
+        message=message, first=first, party=mine and percent >= PARTY_PERCENT and not row["pending"],
         took=row["finished"] - row["started"], grade=grade_of(row["score"], row["total"]),
         # Students see the answers only after the teacher closes the quiz.
         review=answers_of(row) if teaches or not row["is_open"] else None, teaches=teaches,
         back=f"/teacher/quiz/{row['quiz_id']}/results" if teaches
-        else f"/course/{row['course_id']}?tab=marks")
+        else f"/course/{row['course_id']}")
 
 
 # ---------- files and health ----------

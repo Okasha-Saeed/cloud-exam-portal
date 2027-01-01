@@ -141,11 +141,11 @@ QUIZ_PAGE = """{% extends "base.html" %}
 RESULT = """{% extends "base.html" %}
 {% block title %}Result | University Quiz Portal{% endblock %}
 {% block main %}
-{% if party %}<canvas id="sky" aria-hidden="true"></canvas>{% endif %}
+{% if party %}<canvas id="sky" aria-hidden="true"{% if first %} data-auto="1"{% endif %}></canvas>{% endif %}
 {% if a.pending %}
 <section class="panel">
   <h1 class="small">{{ a.name }}: answers received</h1>
-  <p>{{ a.title }}. The teacher has to check the short answers. Marks and grade will appear after that.</p>
+  <p>{{ a.title }}. The teacher has to check the short answers. Marks and grade will appear after that. Open this subject again later and press See result.</p>
   <p><a class="button" href="{{ back }}">Back</a>{% if teaches %} <a class="button outline" href="/teacher/attempt/{{ a.id }}/mark">Check answers</a>{% endif %}</p>
 </section>
 {% else %}
@@ -251,7 +251,7 @@ COURSES = """{% extends "base.html" %}
 <div class="classes">
   {% for c in courses %}
   <a class="class" href="/course/{{ c.id }}"><b>{{ c.name }}</b><span>{{ c.code }}</span><span>{{ c.teacher or "Teacher not assigned" }}</span>
-  {% if c.waiting %}<span class="new">Quiz waiting: {{ c.waiting }}</span>{% endif %}</a>
+  {% if c.waiting %}<span class="new">Quiz waiting: {{ c.waiting }}</span>{% endif %}{% if c.fresh %}<span class="new">New result: {{ c.fresh }}</span>{% endif %}</a>
   {% else %}<p>No course has been added for your class yet.</p>{% endfor %}
 </div>
 {% endblock %}"""
@@ -261,23 +261,23 @@ COURSE = """{% extends "base.html" %}
 {% block main %}
 <p><a href="/courses">Back to my courses</a></p>
 <h1 class="small">{{ course.code }}: {{ course.name }} <small>({{ teacher.name if teacher else "Teacher not assigned" }})</small></h1>
-<nav class="tabs"><a class="{{ 'on' if tab == 'quiz' }}" href="?tab=quiz">Quiz</a><a class="{{ 'on' if tab == 'marks' }}" href="?tab=marks">Marks</a></nav>
-{% if tab == "quiz" %}
-  {% for quiz in waiting %}
-  <form method="post" action="/quiz/{{ quiz.id }}/start" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <div><h2>{{ quiz.title }}</h2><p>{{ quiz.total }} questions, {{ quiz.minutes }} minutes, one attempt. Do not leave the quiz page: every 2 warnings cut 1 mark.</p></div>
-    <button>Start quiz</button>
-  </form>
-  {% else %}<p>No quiz is waiting for you in this subject.</p>{% endfor %}
-{% else %}
-  {% if done %}
-  <div class="scroll"><table>
-    <tr><th>Quiz</th><th>Marks</th><th>Percent</th><th>Grade</th><th></th></tr>
-    {% for quiz, a in done %}<tr><td>{{ quiz.title }}</td>{% if a.pending %}<td>Being checked</td><td>-</td><td>-</td>{% else %}<td>{{ a.score }}/{{ a.total }}</td><td>{{ percent_of(a.score, a.total) }}%</td><td>{{ grade_of(a.score, a.total) }}</td>{% endif %}<td><a href="/result/{{ a.id }}">View</a></td></tr>{% endfor %}
-    <tr><th>Total</th><th>{{ score }}/{{ total }}</th><th>{{ percent_of(score, total) }}%</th><th>{{ grade_of(score, total) if total else "-" }}</th><th></th></tr>
-  </table></div>
-  {% else %}<p>No marks yet.</p>{% endif %}
-{% endif %}
+{% for quiz in waiting %}
+<form method="post" action="/quiz/{{ quiz.id }}/start" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div><h2>{{ quiz.title }}</h2><p>{{ quiz.total }} questions, {{ quiz.minutes }} minutes, one attempt. Do not leave the quiz page: every 2 warnings cut 1 mark.</p></div>
+  <button>Start quiz</button>
+</form>
+{% endfor %}
+{% if done %}
+<h2 class="gap">My quiz marks</h2>
+<div class="scroll"><table>
+  <tr><th>Quiz</th><th>Marks</th><th>Grade</th><th></th></tr>
+  {% for quiz, a in done %}<tr><td>{{ quiz.title }}</td>
+    {% if a.pending %}<td>Being checked by teacher</td><td>-</td><td></td>
+    {% elif not a.seen %}<td><span class="new">New result</span></td><td>-</td><td><a class="button" href="/result/{{ a.id }}">See result</a></td>
+    {% else %}<td>{{ a.score }}/{{ a.total }}</td><td>{{ grade_of(a.score, a.total) }}</td><td><a href="/result/{{ a.id }}">See</a></td>{% endif %}</tr>{% endfor %}
+  {% if total %}<tr><th>Total</th><th>{{ score }}/{{ total }}</th><th>{{ grade_of(score, total) }}</th><th></th></tr>{% endif %}
+</table></div>
+{% elif not waiting %}<p>No quiz in this subject yet.</p>{% endif %}
 {% endblock %}"""
 
 ADMIN = """{% extends "base.html" %}

@@ -103,6 +103,7 @@ def setup():
     add_column("attempts", "warning_log", "TEXT DEFAULT ''")
     add_column("attempts", "last_warning", "DOUBLE PRECISION")
     add_column("attempts", "opened", "INTEGER DEFAULT 0")
+    add_column("attempts", "seen", "INTEGER DEFAULT 0")  # the student has opened the final result
     if URL:  # two teachers may use the same quiz title
         run("ALTER TABLE quizzes DROP CONSTRAINT IF EXISTS quizzes_title_key")
     commit()
