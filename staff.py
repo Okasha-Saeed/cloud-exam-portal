@@ -9,7 +9,7 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 from werkzeug.security import generate_password_hash
 
 import db
-from core import (CLASSES, answers_of, finalize_expired, find, login_required, percent_of, questions_of, totals)
+from core import (CLASSES, apply_penalty, answers_of, finalize_expired, find, login_required, percent_of, questions_of, totals)
 from questions import QUESTIONS
 from roster import read_roster
 from report import course_file, result_sheet, solved_quiz
@@ -193,7 +193,7 @@ def own_quiz(quiz_id):
 def class_marks(quiz, course):
     """Every student of the class, with marks if they took this quiz."""
     finalize_expired(quiz)
-    return db.run("SELECT u.name, u.username, a.id AS attempt_id, a.score, a.total, a.pending, a.started, "
+    return db.run("SELECT u.name, u.username, a.id AS attempt_id, a.score, a.total, a.pending, a.started, a.warnings, a.penalty, "
                   "a.finished, a.review FROM users u LEFT JOIN attempts a ON a.user_id = u.id "
                   "AND a.quiz_id = ? AND a.finished IS NOT NULL "
                   "WHERE u.role = 'student' AND u.class_code = ? ORDER BY u.username",
@@ -330,6 +330,34 @@ def edit_quiz(quiz_id):
     return render_template("edit.html", quiz=quiz, course=course, questions=questions_of(quiz_id))
 
 
+@staff.route("/teacher/quiz/<int:quiz_id>/question/<int:question_id>", methods=["GET", "POST"])
+@login_required("teacher")
+def edit_question(quiz_id, question_id):
+    quiz, course = own_quiz(quiz_id)
+    item = next((q for q in questions_of(quiz_id) if q["id"] == question_id), None)
+    if not item:
+        abort(404)
+    if quiz["is_open"]:
+        flash("Close the quiz before editing its questions.")
+        return redirect(f"/teacher/quiz/{quiz_id}")
+    if request.method == "POST":
+        text, marks = field("text", 500), clean_marks(field("marks"), item["marks"])
+        if item["kind"] == "short":
+            options, answer, model = item["options"], item["answer"], field("model", 1000)
+        else:
+            options = [field(f"o{i}", 300) for i in range(4)]
+            answer, model = request.form.get("answer", type=int), item["model"]
+        if not text or (item["kind"] != "short" and (not all(options) or answer not in (0, 1, 2, 3))):
+            flash("Fill in the question, all four options and the correct answer.")
+            return redirect(f"/teacher/quiz/{quiz_id}/question/{question_id}")
+        db.run("UPDATE questions SET text = ?, a = ?, b = ?, c = ?, d = ?, answer = ?, marks = ?, model = ? "
+               "WHERE id = ? AND quiz_id = ?", (text, *options, answer, marks, model, question_id, quiz_id))
+        db.commit()
+        flash("Question saved.")
+        return redirect(f"/teacher/quiz/{quiz_id}")
+    return render_template("qedit.html", quiz=quiz, item=item)
+
+
 @staff.route("/teacher/quiz/<int:quiz_id>/results", methods=["GET", "POST"])
 @login_required("teacher")
 def results(quiz_id):
@@ -388,10 +416,11 @@ def mark(attempt_id):
             if item["kind"] == "short" and value.isdigit():
                 item["awarded"] = min(item["marks"], int(value))
         score, total, pending = totals(answers)
+        score, penalty = apply_penalty(score, row["warnings"])
         data = json.loads(row["review"])
         data["rows"] = answers
-        db.run("UPDATE attempts SET score = ?, total = ?, pending = ?, review = ? WHERE id = ?",
-               (score, total, pending, json.dumps(data), attempt_id))
+        db.run("UPDATE attempts SET score = ?, total = ?, pending = ?, penalty = ?, review = ? WHERE id = ?",
+               (score, total, pending, penalty, json.dumps(data), attempt_id))
         db.commit()
         flash(f"Marks saved for {student['name']}.")
         return redirect(f"/teacher/quiz/{quiz['id']}/results")

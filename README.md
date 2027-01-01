@@ -12,9 +12,14 @@ Individual project by Okasha-Saeed.
 - **Admin:** adds teachers, courses (code and subject) and students for six classes
   (DS semesters 1, 3, 5, 7 and AI sections A, B), assigns teachers and resets passwords. Students can be uploaded from an Excel or CSV file.
 - **Teacher:** creates and opens quizzes with MCQs and short questions, uploads questions from CSV,
-  marks short answers, sees graphs, and downloads the result sheet, each solved quiz and a
+  edits questions, marks short answers, sees graphs, and downloads the result sheet, each solved quiz and a
   course file PDF.
 - **Student:** changes the temporary password on first login, takes each quiz once, sees marks.
+
+## Quiz rules
+MCQs and their options are shuffled for each student. Copy and paste are off. Leaving the quiz
+screen or reloading gives a warning, and every 2 warnings cut 1 mark. The student and teacher see
+the warnings; the PDFs show only final marks. A browser cannot detect a second phone or computer.
 
 Grades: A 80-100, B 60-79, C 40-59, D 30-39, F below 30 (fail, repeat).
 

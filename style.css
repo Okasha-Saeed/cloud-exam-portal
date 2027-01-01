@@ -119,3 +119,17 @@ td button{padding:9px 14px}
 .top{margin-top:10px}
 .written{white-space:pre-wrap;overflow-wrap:anywhere}
 td.links a{margin-right:10px;white-space:nowrap}
+
+/* quiz rules and warnings */
+#quiz{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#quiz textarea{-webkit-user-select:text;user-select:text;width:100%}
+.warning{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:20px;background:rgba(11,31,77,.88)}
+.warning[hidden],.toast[hidden]{display:none}
+.warning>div{max-width:420px;background:var(--white);padding:28px;border-radius:12px;border-top:8px solid var(--bad);text-align:center}
+.warning h2{color:var(--bad);font-size:1.4rem}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:8;margin:0;padding:10px 18px;background:var(--ink);color:var(--white);border-radius:8px}
+.flag{margin:0 0 24px;padding:18px 22px;background:#fff7ed;border:1px solid #fdba74;border-left:8px solid #ea580c;border-radius:10px}
+.flag h2{color:#9a3412}
+.flag p,.flag ul{margin:6px 0}
+.flag .sum{font-size:1.15rem}
+.flagged{color:var(--bad)}

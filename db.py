@@ -98,6 +98,11 @@ def setup():
     add_column("questions", "marks", "INTEGER DEFAULT 1")
     add_column("questions", "model", "TEXT DEFAULT ''")
     add_column("attempts", "pending", "INTEGER DEFAULT 0")
+    add_column("attempts", "warnings", "INTEGER DEFAULT 0")  # times the student left the quiz
+    add_column("attempts", "penalty", "INTEGER DEFAULT 0")  # marks already taken off the score
+    add_column("attempts", "warning_log", "TEXT DEFAULT ''")
+    add_column("attempts", "last_warning", "DOUBLE PRECISION")
+    add_column("attempts", "opened", "INTEGER DEFAULT 0")
     if URL:  # two teachers may use the same quiz title
         run("ALTER TABLE quizzes DROP CONSTRAINT IF EXISTS quizzes_title_key")
     commit()

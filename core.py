@@ -12,6 +12,10 @@ CLASSES = {"DS-1": "DS, 1st semester", "DS-3": "DS, 3rd semester", "DS-5": "DS, 
 GRACE_SECONDS = 15  # allows for a slow network when the timer submits the form
 PASS_PERCENT = 30
 PARTY_PERCENT = 80  # marks from here up get fireworks
+WARNINGS_PER_MARK = 2
+WARNING_REASONS = {"hidden": "Left the quiz screen (tab switch, call or minimised)",
+                   "blur": "Opened or clicked another window or app",
+                   "reopened": "Quiz page was reloaded or opened again"}
 
 
 def percent_of(score, total):
@@ -52,6 +56,27 @@ def questions_of(quiz_id):
     return rows
 
 
+def add_warning(attempt_row, reason):
+    """Record that the student left the quiz. Events a few seconds apart count once."""
+    now = time.time()
+    if now - (attempt_row["last_warning"] or 0) < 3:
+        return attempt_row["warnings"] or 0
+    log = json.loads(attempt_row["warning_log"] or "[]")
+    log.append([int(now - attempt_row["started"]), reason])
+    count = (attempt_row["warnings"] or 0) + 1
+    db.run("UPDATE attempts SET warnings = ?, warning_log = ?, last_warning = ? "
+           "WHERE id = ? AND finished IS NULL", (count, json.dumps(log[-50:]), now, attempt_row["id"]))
+    db.commit()
+    attempt_row.update(warnings=count, warning_log=json.dumps(log[-50:]), last_warning=now)
+    return count
+
+
+def apply_penalty(score, warnings):
+    """Return (marks after the cut, marks cut): one mark for every two warnings."""
+    cut = min(score, (warnings or 0) // WARNINGS_PER_MARK)
+    return score - cut, cut
+
+
 def grade(attempt_row, form):
     quiz = find("quizzes", attempt_row["quiz_id"])
     now = time.time()
@@ -72,9 +97,10 @@ def grade(attempt_row, form):
                          "answer": item["answer"], "chosen": chosen, "correct": right,
                          "marks": item["marks"], "awarded": item["marks"] if right else 0})
     score, total, pending = totals(rows)
-    db.run("UPDATE attempts SET finished = ?, score = ?, total = ?, pending = ?, review = ? "
+    score, penalty = apply_penalty(score, attempt_row["warnings"])
+    db.run("UPDATE attempts SET finished = ?, score = ?, total = ?, pending = ?, penalty = ?, review = ? "
            "WHERE id = ? AND finished IS NULL",
-           (min(now, attempt_row["started"] + limit), score, total, pending,
+           (min(now, attempt_row["started"] + limit), score, total, pending, penalty,
             json.dumps({"late": late, "rows": rows}), attempt_row["id"]))
     db.commit()
 

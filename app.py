@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import secrets
 import time
 
@@ -8,7 +9,7 @@ from jinja2 import DictLoader
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
-from core import (CLASSES, PARTY_PERCENT, answers_of, find, grade, grade_of, login_required, percent_of,
+from core import (CLASSES, PARTY_PERCENT, WARNING_REASONS, WARNINGS_PER_MARK, add_warning, answers_of, find, grade, grade_of, login_required, percent_of,
                   questions_of)
 from pages import PAGES
 from staff import staff
@@ -237,9 +238,42 @@ def attempt(attempt_id):
         grade(row, request.form)
         return redirect(url_for("result", attempt_id=attempt_id))
     quiz = find("quizzes", row["quiz_id"])
+    if row["opened"]:  # coming back to the page counts as leaving the quiz
+        add_warning(row, "reopened")
+    else:
+        db.run("UPDATE attempts SET opened = 1 WHERE id = ?", (attempt_id,))
+        db.commit()
     # The server keeps the clock, so refreshing the page does not add time.
     left = max(0, int(quiz["minutes"] * 60 - (time.time() - row["started"])))
-    return render_template("quiz.html", quiz=quiz, questions=questions_of(quiz["id"]), left=left)
+    return render_template("quiz.html", quiz=quiz, questions=shuffled(quiz["id"], attempt_id), left=left,
+                           attempt_id=attempt_id, warnings=row["warnings"] or 0)
+
+
+def shuffled(quiz_id, attempt_id):
+    """Each attempt gets its own order of MCQs and options; written questions stay at the end.
+
+    Option values keep their original numbers, so marking does not depend on the order.
+    """
+    mix = random.Random(f"quiz-{quiz_id}-attempt-{attempt_id}")
+    questions = questions_of(quiz_id)
+    mcqs = [q for q in questions if q["kind"] != "short"]
+    mix.shuffle(mcqs)
+    for item in mcqs:
+        item["choices"] = list(enumerate(item["options"]))
+        mix.shuffle(item["choices"])
+    return mcqs + [q for q in questions if q["kind"] == "short"]
+
+
+@app.route("/attempt/<int:attempt_id>/warning", methods=["POST"])
+@login_required("student")
+def warning(attempt_id):
+    row = db.one("SELECT * FROM attempts WHERE id = ? AND user_id = ? AND finished IS NULL",
+                 (attempt_id, g.user["id"]))
+    reason = request.form.get("reason")
+    if not row or reason not in ("hidden", "blur"):
+        abort(404)
+    count = add_warning(row, reason)
+    return {"warnings": count, "cut": count // WARNINGS_PER_MARK}
 
 
 def cheer(percent):
@@ -274,7 +308,9 @@ def result(attempt_id):
     percent = percent_of(row["score"], row["total"])
     badge, message = cheer(percent)
     return render_template(
-        "result.html", a=row, late=data["late"], percent=percent, mine=mine, badge=badge,
+        "result.html", a=row, late=data["late"],
+        warning_log=[(seconds, WARNING_REASONS.get(why, why))
+                     for seconds, why in json.loads(row["warning_log"] or "[]")], percent=percent, mine=mine, badge=badge,
         message=message, party=mine and percent >= PARTY_PERCENT and not row["pending"],
         took=row["finished"] - row["started"], grade=grade_of(row["score"], row["total"]),
         # Students see the answers only after the teacher closes the quiz.

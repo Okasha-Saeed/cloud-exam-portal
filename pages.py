@@ -53,6 +53,11 @@ QUIZ_PAGE = """{% extends "base.html" %}
 {% block status %}<div class="status"><span id="done">0</span> of {{ questions|length }} answered <strong id="timer" role="timer">--:--</strong></div><div class="progress" aria-hidden="true"><i id="bar"></i></div>{% endblock %}
 {% block main %}
 <h1 class="small">{{ quiz.title }}</h1>
+<p class="notice">Stay on this page until you submit. Copy and paste are off. Switching tab or app, answering a call, opening another window or reloading gives a warning, and every 2 warnings cut 1 mark. Warnings so far: <b id="warned">{{ warnings }}</b></p>
+<div id="warning" class="warning" role="alertdialog" aria-labelledby="warning-title" hidden>
+  <div><h2 id="warning-title"></h2><p id="warning-text"></p><button type="button" id="warning-ok">Back to the quiz</button></div>
+</div>
+<p id="blocked" class="toast" role="status" hidden>Copy and paste are off during the quiz.</p>
 <form id="quiz" method="post">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   {% for item in questions %}
@@ -62,9 +67,9 @@ QUIZ_PAGE = """{% extends "base.html" %}
     {% if item.kind == "short" %}
     <textarea name="q{{ n }}" rows="4" maxlength="1000" placeholder="Write your answer ({{ item.marks }} marks)" aria-label="Your answer"></textarea>
     {% else %}
-    {% for option in item.options %}
+    {% for value, option in item.choices %}
     <label class="option">
-      <input type="radio" name="q{{ n }}" value="{{ loop.index0 }}">
+      <input type="radio" name="q{{ n }}" value="{{ value }}">
       <span class="dot">{{ "ABCD"[loop.index0] }}</span><span>{{ option }}</span>
     </label>
     {% endfor %}
@@ -74,6 +79,7 @@ QUIZ_PAGE = """{% extends "base.html" %}
   <button>Submit quiz</button>
 </form>
 <script>
+  let leaving = false;
   const form = document.getElementById("quiz");
   const timer = document.getElementById("timer");
   const end = Date.now() + {{ left }} * 1000;
@@ -81,7 +87,7 @@ QUIZ_PAGE = """{% extends "base.html" %}
     const left = Math.max(0, Math.round((end - Date.now()) / 1000));
     timer.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
     timer.classList.toggle("low", left <= 60);
-    if (left === 0) { clearInterval(clock); form.submit(); }
+    if (left === 0) { clearInterval(clock); leaving = true; form.submit(); }
   }
   const clock = setInterval(tick, 500);
   tick();
@@ -94,6 +100,41 @@ QUIZ_PAGE = """{% extends "base.html" %}
   form.addEventListener("change", count);
   form.addEventListener("input", count);
   count();
+
+  // Anti-cheating: no copy or paste, and a warning each time the student leaves the quiz.
+  let toast;
+  for (const type of ["copy", "cut", "paste", "drop", "dragstart", "contextmenu"]) {
+    document.addEventListener(type, event => {
+      event.preventDefault();
+      const note = document.getElementById("blocked");
+      note.hidden = false;
+      clearTimeout(toast);
+      toast = setTimeout(() => note.hidden = true, 2500);
+    });
+  }
+  let last = 0;
+  async function leftQuiz(reason) {
+    if (leaving || Date.now() - last < 3000) return;
+    last = Date.now();
+    const body = new FormData();
+    body.append("csrf", form.elements.csrf.value);
+    body.append("reason", reason);
+    const reply = await fetch("/attempt/{{ attempt_id }}/warning", {method: "POST", body, keepalive: true});
+    if (!reply.ok) return;
+    const now = await reply.json();
+    document.getElementById("warned").textContent = now.warnings;
+    document.getElementById("warning-title").textContent = "Warning " + now.warnings + ": you left the quiz";
+    document.getElementById("warning-text").textContent = now.cut
+      ? now.cut + (now.cut === 1 ? " mark" : " marks") + " will be cut from your score."
+      : "One more warning will cut 1 mark.";
+    document.getElementById("warning").hidden = false;
+  }
+  document.getElementById("warning-ok").addEventListener("click", () => document.getElementById("warning").hidden = true);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) leftQuiz("hidden"); });
+  window.addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) leftQuiz("blur"); }, 300));
+  form.addEventListener("submit", () => leaving = true);
+  window.addEventListener("beforeunload", () => leaving = true);
+  window.addEventListener("pageshow", () => leaving = false);
 </script>
 {% endblock %}"""
 
@@ -120,6 +161,15 @@ RESULT = """{% extends "base.html" %}
       {% if party %}<button type="button" class="light" id="again">Celebrate again</button>{% endif %}
     </div>
   </div>
+</section>
+{% endif %}
+{% if a.warnings %}
+<section class="flag">
+  <h2>{{ "You" if mine else a.name }} left the quiz {{ a.warnings }} {{ "time" if a.warnings == 1 else "times" }}</h2>
+  {% if a.pending %}<p>Every 2 warnings cut 1 mark. The cut is applied when the answers are checked.</p>
+  {% elif a.penalty %}<p class="sum">Marks earned {{ a.score + a.penalty }}, cut for warnings {{ a.penalty }}, final marks <b>{{ a.score }}/{{ a.total }}</b></p>
+  {% else %}<p>No marks were cut. Every 2 warnings cut 1 mark.</p>{% endif %}
+  <ul>{% for seconds, why in warning_log %}<li>{{ why }}, at {{ seconds|clock }} of the quiz</li>{% endfor %}</ul>
 </section>
 {% endif %}
 {% if review is none %}<p class="notice">Answers will appear here after your teacher closes the quiz.</p>{% endif %}
@@ -215,7 +265,7 @@ COURSE = """{% extends "base.html" %}
 {% if tab == "quiz" %}
   {% for quiz in waiting %}
   <form method="post" action="/quiz/{{ quiz.id }}/start" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <div><h2>{{ quiz.title }}</h2><p>{{ quiz.total }} questions, {{ quiz.minutes }} minutes, one attempt</p></div>
+    <div><h2>{{ quiz.title }}</h2><p>{{ quiz.total }} questions, {{ quiz.minutes }} minutes, one attempt. Do not leave the quiz page: every 2 warnings cut 1 mark.</p></div>
     <button>Start quiz</button>
   </form>
   {% else %}<p>No quiz is waiting for you in this subject.</p>{% endfor %}
@@ -380,7 +430,7 @@ EDIT = """{% extends "base.html" %}
 {% for item in questions %}
 <form method="post" class="panel item"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="question" value="{{ item.id }}">
   <div><b>{{ loop.index }}. {{ item.text }}</b><p>{% if item.kind == "short" %}Short question, {{ item.marks }} marks{% else %}Correct: {{ item.options[item.answer] }}{% endif %}</p></div>
-  <button class="outline">Remove</button>
+  <div class="row"><a class="button outline" href="/teacher/quiz/{{ quiz.id }}/question/{{ item.id }}">Edit</a><button class="outline">Remove</button></div>
 </form>
 {% endfor %}
 <form method="post" class="gap" onsubmit="return confirm('Delete this quiz and all of its marks?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete_quiz"><button class="outline">Delete this quiz</button></form>
@@ -400,11 +450,12 @@ RESULTS = """{% extends "base.html" %}
 <section class="panel"><h2>Average score per question (hardest first)</h2>{% for q, percent in hardest %}<div class="graph"><span>{{ q }}</span><div><i style="width: {{ percent }}%"></i></div><b>{{ percent }}%</b></div>{% endfor %}</section>
 {% endif %}
 <div class="scroll"><table>
-  <tr><th>Name</th><th>Registration no.</th><th>Marks</th><th>Grade</th><th></th><th></th></tr>
+  <tr><th>Name</th><th>Registration no.</th><th>Marks</th><th>Grade</th><th>Warnings</th><th></th><th></th></tr>
   {% for a in rows %}<tr><td>{{ a.name }}</td><td>{{ a.username|upper }}</td>
-  {% if a.attempt_id %}<td>{{ "To check" if a.pending else "%s/%s" % (a.score, a.total) }}</td><td>{{ "-" if a.pending else grade_of(a.score, a.total) }}</td><td class="links">{% if a.written %}<a class="button" href="/teacher/attempt/{{ a.attempt_id }}/mark">{{ "Check answers" if a.pending else "Edit marks" }}</a> {% endif %}<a href="/result/{{ a.attempt_id }}">Review</a> <a href="/teacher/attempt/{{ a.attempt_id }}/pdf">PDF</a></td>
+  {% if a.attempt_id %}<td>{{ "To check" if a.pending else "%s/%s" % (a.score, a.total) }}</td><td>{{ "-" if a.pending else grade_of(a.score, a.total) }}</td>
+  <td>{% if a.warnings %}<b class="flagged">{{ a.warnings }}</b>{% if a.penalty %}: {{ a.penalty }} cut, earned {{ a.score + a.penalty }}{% elif a.pending %}: cut applies after checking{% else %}: no cut{% endif %}{% else %}0{% endif %}</td><td class="links">{% if a.written %}<a class="button" href="/teacher/attempt/{{ a.attempt_id }}/mark">{{ "Check answers" if a.pending else "Edit marks" }}</a> {% endif %}<a href="/result/{{ a.attempt_id }}">Review</a> <a href="/teacher/attempt/{{ a.attempt_id }}/pdf">PDF</a></td>
   <td><form method="post" onsubmit="return confirm('Delete these marks and let the student try again?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="attempt" value="{{ a.attempt_id }}"><button class="outline">Allow retake</button></form></td>
-  {% else %}<td>Not attempted</td><td>-</td><td></td><td></td>{% endif %}</tr>{% endfor %}
+  {% else %}<td>Not attempted</td><td>-</td><td>-</td><td></td><td></td>{% endif %}</tr>{% endfor %}
 </table></div>
 {% endblock %}"""
 
@@ -426,7 +477,27 @@ MARK = """{% extends "base.html" %}
 </form>
 {% endblock %}"""
 
+QEDIT = """{% extends "base.html" %}
+{% block title %}Edit question | University Quiz Portal{% endblock %}
+{% block main %}
+<p><a href="/teacher/quiz/{{ quiz.id }}">Back to {{ quiz.title }}</a></p>
+<h1 class="small">Edit question</h1>
+<form method="post" class="panel"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>Question <textarea name="text" rows="3" maxlength="500" required>{{ item.text }}</textarea></label>
+  {% if item.kind == "short" %}
+  <label>Model answer <textarea name="model" rows="4" maxlength="1000">{{ item.model }}</textarea></label>
+  {% else %}
+  {% for option in item.options %}<label>Option {{ "ABCD"[loop.index0] }} <input name="o{{ loop.index0 }}" value="{{ option }}" required></label>{% endfor %}
+  <label>Correct answer <select name="answer">{% for i in range(4) %}<option value="{{ i }}" {% if i == item.answer %}selected{% endif %}>{{ "ABCD"[i] }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <label>Marks <input type="number" name="marks" min="1" max="20" value="{{ item.marks }}" class="short"></label>
+  <button>Save question</button>
+</form>
+<p>Students who already took this quiz keep the question and marks they had.</p>
+{% endblock %}"""
+
 PAGES = {
+    "qedit.html": QEDIT,
     "mark.html": MARK,
     "base.html": BASE,
     "home.html": HOME,

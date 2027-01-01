@@ -159,7 +159,9 @@ def draw_solved_quiz(pdf, course, quiz, teacher, row):
         if pdf.will_page_break(30):
             pdf.add_page()
         got = "__" if item["awarded"] is None else item["awarded"]
-        line(pdf, f"Q{number}. {item['q']}  [{got}/{item['marks']}]", "B")
+        # When the total was reduced, show only each question's maximum so the sheet stays consistent.
+        shown = item["marks"] if row.get("penalty") else f"{got}/{item['marks']}"
+        line(pdf, f"Q{number}. {item['q']}  [{shown}]", "B")
         if item["kind"] == "short":
             line(pdf, "Answer: " + (item["text"] or "not answered"), indent=6)
         else:
